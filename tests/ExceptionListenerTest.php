@@ -3,6 +3,9 @@
 namespace App\Tests;
 
 use App\EventListener\ExceptionListener;
+use App\Exception\MessageAlreadyProcessedException;
+use App\Exception\MessageNotModeratedException;
+use App\Exception\MessageRejectedException;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Response;
@@ -276,6 +279,126 @@ final class ExceptionListenerTest extends TestCase
         self::assertSame(
             'Internal server error',
             $body['error']
+        );
+    }
+
+    public function testHandlesMessageRejectedExceptionWith422(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $kernel = $this->createStub(KernelInterface::class);
+        $httpKernel = $this->createStub(HttpKernelInterface::class);
+
+        $exception = new MessageRejectedException('Сообщение отклонено модерацией.');
+
+        $event = new ExceptionEvent(
+            $httpKernel,
+            $this->createRequest(),
+            HttpKernelInterface::MAIN_REQUEST,
+            $exception
+        );
+
+        $logger
+            ->expects($this->never())
+            ->method('error');
+
+        $listener = new ExceptionListener($logger, $kernel);
+
+        $listener($event);
+
+        $response = $event->getResponse();
+
+        self::assertNotNull($response);
+        self::assertSame(
+            Response::HTTP_UNPROCESSABLE_ENTITY,
+            $response->getStatusCode()
+        );
+        self::assertSame(
+            ['error' => 'Сообщение отклонено модерацией.'],
+            json_decode($response->getContent(), true)
+        );
+        self::assertSame(
+            '*',
+            $response->headers->get('Access-Control-Allow-Origin')
+        );
+    }
+
+    public function testHandlesMessageNotModeratedExceptionWith409(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $kernel = $this->createStub(KernelInterface::class);
+        $httpKernel = $this->createStub(HttpKernelInterface::class);
+
+        $exception = new MessageNotModeratedException('Сообщение не прошло модерацию.');
+
+        $event = new ExceptionEvent(
+            $httpKernel,
+            $this->createRequest(),
+            HttpKernelInterface::MAIN_REQUEST,
+            $exception
+        );
+
+        $logger
+            ->expects($this->never())
+            ->method('error');
+
+        $listener = new ExceptionListener($logger, $kernel);
+
+        $listener($event);
+
+        $response = $event->getResponse();
+
+        self::assertNotNull($response);
+        self::assertSame(
+            Response::HTTP_CONFLICT,
+            $response->getStatusCode()
+        );
+        self::assertSame(
+            ['error' => 'Сообщение не прошло модерацию.'],
+            json_decode($response->getContent(), true)
+        );
+        self::assertSame(
+            '*',
+            $response->headers->get('Access-Control-Allow-Origin')
+        );
+    }
+
+    public function testHandlesMessageAlreadyProcessedExceptionWith409(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $kernel = $this->createStub(KernelInterface::class);
+        $httpKernel = $this->createStub(HttpKernelInterface::class);
+
+        $exception = new MessageAlreadyProcessedException('Сообщение уже обработано.');
+
+        $event = new ExceptionEvent(
+            $httpKernel,
+            $this->createRequest(),
+            HttpKernelInterface::MAIN_REQUEST,
+            $exception
+        );
+
+        $logger
+            ->expects($this->never())
+            ->method('error');
+
+        $listener = new ExceptionListener($logger, $kernel);
+
+        $listener($event);
+
+        $response = $event->getResponse();
+
+        self::assertNotNull($response);
+        self::assertSame(
+            Response::HTTP_CONFLICT,
+            $response->getStatusCode()
+        );
+        self::assertSame(
+            ['error' => 'Сообщение уже обработано.'],
+            json_decode($response->getContent(), true)
+        );
+        self::assertSame(
+            '*',
+            $response->headers->get('Access-Control-Allow-Origin')
         );
     }
 

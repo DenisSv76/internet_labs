@@ -3,6 +3,7 @@ namespace App\Service;
 
 use App\DTO\MessageDto;
 use App\Entity\Message;
+use App\Exception\MessageRejectedException;
 use App\Message\Notification;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
@@ -22,6 +23,7 @@ class MessageService
     /**
      * @throws Exception
      * @throws UnprocessableEntityHttpException
+     * @throws MessageRejectedException
      */
     public function sendMessage(MessageDto $messageDto): int
     {
@@ -29,21 +31,32 @@ class MessageService
 
         if (count($errors) > 0) {
             $errorsString = (string)$errors;
-            throw new UnprocessableEntityHttpException('There are errors ' . $errorsString . ' when sending a message');
-        }
-        $moderateMessage = $this->moderationService->moderateMessage($messageDto->comment);
-
-        if ($moderateMessage->isAllowed === false) {
-            throw new UnprocessableEntityHttpException("Ваше сообщение неприемлемо по следующей причине: {$moderateMessage->explanation}");
+            throw new UnprocessableEntityHttpException('При отправке сообщения возникли ошибки: ' . $errorsString);
         }
 
-        $message = new Message();
-        $message->setName($messageDto->name);
-        $message->setPhone($messageDto->phone);
-        $message->setEmail($messageDto->email);
-        $message->setComment($messageDto->comment);
-        $message->setIp($messageDto->ip);
-        $message->setUserAgent($messageDto->agent);
+        $message = Message::submit(
+            name: $messageDto->name,
+            email: $messageDto->email,
+            phone: $messageDto->phone,
+            comment: $messageDto->comment,
+            ip: $messageDto->ip,
+            userAgent: $messageDto->agent,
+        );
+
+        $moderation = $this->moderationService->moderateMessage($messageDto->comment);
+
+        if ($moderation->isAllowed) {
+            $message->approve();
+        } else {
+            $message->reject();
+        }
+
+        if ($message->isRejected()) {
+            throw new MessageRejectedException(
+                "Ваше сообщение неприемлемо по следующей причине: {$moderation->explanation}"
+            );
+        }
+
         $this->entityManager->persist($message);
         $this->entityManager->flush();
 

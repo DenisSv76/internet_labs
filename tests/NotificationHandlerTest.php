@@ -3,6 +3,7 @@
 namespace App\Tests;
 
 use App\Entity\Message;
+use App\Enum\MessageStatus;
 use App\Message\Notification;
 use App\MessageHandler\NotificationHandler;
 use App\Repository\MessageRepository;
@@ -17,22 +18,15 @@ class NotificationHandlerTest extends TestCase
 
     public function testSendsTwoEmailsAndMarksMessageAsNotified(): void
     {
-        $message = $this->createMock(Message::class);
-
-        $message
-            ->expects($this->exactly(2))
-            ->method('getComment')
-            ->willReturn('Тестовый комментарий');
-
-        $message
-            ->expects($this->once())
-            ->method('getEmail')
-            ->willReturn('user@example.com');
-
-        $message
-            ->expects($this->once())
-            ->method('setNotificationSent')
-            ->with(true);
+        $message = Message::submit(
+            name: 'Иван',
+            email: 'user@example.com',
+            phone: '+79991234567',
+            comment: 'Тестовый комментарий',
+            ip: '127.0.0.1',
+            userAgent: 'PHPUnit',
+        );
+        $message->approve();
 
         $repository = $this->createMock(MessageRepository::class);
 
@@ -75,6 +69,8 @@ class NotificationHandlerTest extends TestCase
         $handler($notification);
 
         $this->assertCount(2, $sentEmails);
+        $this->assertSame(MessageStatus::Notified, $message->getStatus());
+        $this->assertTrue($message->isNotified());
     }
 
     public function testOwnerEmailContainsCorrectData(): void

@@ -27,7 +27,7 @@ class RateLimiterService
         if (!$limit->isAccepted()) {
             $retryAfter = $limit->getRetryAfter();
             $retrySeconds = $retryAfter instanceof DateTimeImmutable ? $retryAfter->getTimestamp() - time() : 60;
-            throw new TooManyRequestsHttpException($retrySeconds, 'Too many requests');
+            throw new TooManyRequestsHttpException($retrySeconds, 'Слишком много запросов');
         }
     }
 

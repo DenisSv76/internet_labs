@@ -2,6 +2,9 @@
 
 namespace App\EventListener;
 
+use App\Exception\MessageAlreadyProcessedException;
+use App\Exception\MessageNotModeratedException;
+use App\Exception\MessageRejectedException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -28,9 +31,20 @@ class ExceptionListener
 
         $throwable = $event->getThrowable();
 
-        $statusCode = $throwable instanceof HttpExceptionInterface
-            ? $throwable->getStatusCode()
-            : Response::HTTP_INTERNAL_SERVER_ERROR;
+        $statusCode = match (true) {
+            $throwable instanceof MessageRejectedException
+                => Response::HTTP_UNPROCESSABLE_ENTITY,
+
+            $throwable instanceof MessageNotModeratedException,
+            $throwable instanceof MessageAlreadyProcessedException
+                => Response::HTTP_CONFLICT,
+
+            $throwable instanceof HttpExceptionInterface
+                => $throwable->getStatusCode(),
+
+            default
+                => Response::HTTP_INTERNAL_SERVER_ERROR,
+        };
 
         $isDebug = $this->kernel->isDebug();
 

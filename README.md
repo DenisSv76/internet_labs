@@ -132,9 +132,43 @@ GET /api/messages/*
 | `ip` | VARCHAR(45) | IP-адрес отправителя |
 | `user_agent` | VARCHAR(500) | User-Agent браузера |
 | `comment` | VARCHAR(255) | Текст сообщения |
-| `notification_sent` | TINYINT(1) | Флаг отправки уведомления |
+| `status` | VARCHAR(20) | Статус обработки сообщения (`new`, `moderated`, `notified`, `rejected`) |
 | `created_at` | DATETIME | Дата создания |
 | `updated_at` | DATETIME | Дата обновления |
+
+### Жизненный цикл сообщения
+
+Статус сообщения — единый источник истины. Вместо флага `notification_sent` сущность `Message` хранит enum `App\Enum\MessageStatus`:
+
+| Статус | Значение | Описание |
+|---|---|---|
+| `New` | `new` | Сообщение создано и ещё не проверено модерацией |
+| `Moderated` | `moderated` | Модерация пройдена, сообщение сохранено и ожидает уведомления |
+| `Notified` | `notified` | Уведомления отправлены |
+| `Rejected` | `rejected` | Модерация отклонила сообщение |
+
+Переходы состояний выполняются только через методы агрегата `Message`, а не через публичные сеттеры:
+
+```text
+New ──approve()──► Moderated ──markAsNotified()──► Notified
+ │
+ └──reject()──► Rejected
+```
+
+Правила:
+
+* `approve()` и `reject()` допустимы только из состояния `New`, иначе выбрасывается `MessageAlreadyProcessedException`;
+* `markAsNotified()` допустим только из состояния `Moderated`, иначе выбрасывается `MessageNotModeratedException` (для `Rejected`/`New`) или `MessageAlreadyProcessedException` (для `Notified`);
+* повторная обработка уже обработанного сообщения запрещена;
+* **отклонённые сообщения не сохраняются в БД**: `MessageService` переводит сообщение в `Rejected` в памяти, выбрасывает `MessageRejectedException`, и `persist()`/`flush()` не вызываются. Поэтому статус `rejected` не встречается в таблице `message`.
+
+Доменные исключения не зависят от HTTP. Они маппятся в HTTP-ответы в `ExceptionListener`:
+
+| Исключение | HTTP-статус |
+|---|---|
+| `MessageRejectedException` | `422 Unprocessable Entity` |
+| `MessageNotModeratedException` | `409 Conflict` |
+| `MessageAlreadyProcessedException` | `409 Conflict` |
 
 ---
 ## 🧪 Тестирование
@@ -146,11 +180,12 @@ GET /api/messages/*
 * `ContactController` — обработку HTTP-запросов и ответы API;
 * `MessageController` — маршруты чтения, query-параметры, JSON-ответы и проброс исключений сервиса;
 * `MessageQueryService` — валидацию параметров чтения, работу с репозиторием и `QueryBuilder`;
-* `ExceptionListener` — обработку HTTP- и серверных ошибок, debug/prod поведение;
+* `Message` — доменную логику: статусы и правила переходов `approve()`, `reject()`, `markAsNotified()`;
+* `ExceptionListener` — обработку HTTP-, доменных и серверных ошибок, debug/prod поведение;
 * `HuggingFaceModerationService` — взаимодействие с сервисом модерации;
 * `MessageDto` — валидацию входных данных;
-* `MessageService` — валидацию, сохранение сообщений и отправку уведомлений;
-* `NotificationHandler` — обработку асинхронных уведомлений;
+* `MessageService` — валидацию, модерацию, сохранение только разрешённых сообщений и отправку уведомлений;
+* `NotificationHandler` — обработку асинхронных уведомлений и перевод сообщения в `Notified`;
 * `RateLimiterService` — ограничение частоты запросов;
 * `RequestLoggerListener` — логирование входящих запросов и исходящих ответов.
 
@@ -172,6 +207,32 @@ GET /api/messages/*
 * `findLatest()` — значение по умолчанию 50, явно заданный `limit`, границы 1 и 100, некорректные значения;
 * `countByCreatedAtBetween()` — корректный период, одинаковые даты, пустые/невалидные даты и `from > to`;
 * `findByComment()` — частичный поиск через `LIKE`, сортировку по `createdAt DESC`, граничную длину 255 и пустые значения.
+
+### Тесты доменной логики и обработки ошибок
+
+`tests/MessageTest.php` проверяет жизненный цикл `Message` без БД и моков:
+
+* новое сообщение создаётся в статусе `New`;
+* `approve()` переводит `New → Moderated`;
+* `reject()` переводит `New → Rejected`;
+* `markAsNotified()` переводит `Moderated → Notified`;
+* `markAsNotified()` для `New` и `Rejected` бросает `MessageNotModeratedException`;
+* повторные `approve()`, `reject()` и `markAsNotified()` бросают `MessageAlreadyProcessedException`;
+* после `Notified` нельзя снова вызвать `approve()` или `reject()`.
+
+`tests/MessageServiceTest.php` дополнительно проверяет, что при отклонённой модерации выбрасывается `MessageRejectedException`, а `persist()`, `flush()` и `dispatch()` не вызываются.
+
+`tests/NotificationHandlerTest.php` проверяет, что после отправки писем сообщение переходит в `MessageStatus::Notified`.
+
+`tests/ExceptionListenerTest.php` проверяет маппинг доменных исключений:
+
+| Исключение | Ожидаемый HTTP-статус |
+|---|---|
+| `MessageRejectedException` | `422` |
+| `MessageNotModeratedException` | `409` |
+| `MessageAlreadyProcessedException` | `409` |
+
+Для всех трёх случаев дополнительно проверяется тело ответа `{"error": "..."}` и заголовок `Access-Control-Allow-Origin: *`.
 
 Запуск всех тестов:
 
@@ -215,7 +276,8 @@ symf_internet_lab/
 │       ├── validator.yaml      # Symfony Validator
 │       └── mailer.yaml         # Mailer (SMTP)
 ├── migrations/
-│   └── Version20260728144630.php  # Создание таблицы message
+│   ├── Version20260728144630.php  # Создание таблицы message
+│   └── Version20261209120000.php  # Замена notification_sent на status
 ├── public/
 │   └── index.php               # Фронт-контроллер
 ├── src/
@@ -227,7 +289,13 @@ symf_internet_lab/
 │   │   ├── MessageDto.php          # DTO с валидацией полей сообщения
 │   │   └──  ModerateMessageDto.php  # DTO результата модерации OpenAI
 │   ├── Entity/
-│   │   └── Message.php             # Сущность Doctrine (таблица message)
+│   │   └── Message.php             # Сущность Doctrine (таблица message) с бизнес-методами
+│   ├── Enum/
+│   │   └── MessageStatus.php       # Статусы сообщения: New, Moderated, Notified, Rejected
+│   ├── Exception/
+│   │   ├── MessageAlreadyProcessedException.php
+│   │   ├── MessageNotModeratedException.php
+│   │   └── MessageRejectedException.php
 │   ├── EventListener/
 │   │   └── RequestLoggerListener.php  # Логирование входящих/исходящих запросов
 │   ├── Message/
@@ -244,6 +312,7 @@ symf_internet_lab/
 ├── tests/
 │   ├── MessageControllerTest.php      # Тесты HTTP-слоя чтения сообщений
 │   ├── MessageQueryServiceTest.php    # Тесты MessageQueryService
+│   ├── MessageTest.php                # Тесты доменной логики статусов Message
 │   └── ...                            # Остальные тесты проекта
 └── docs/                        # Документация (от поставщика шаблона)
 ```
@@ -477,12 +546,14 @@ http://localhost:8080/api/doc
 }
 ```
 
-**Сообщение не прошло модерацию** (422 Bad Request):
+**Сообщение не прошло модерацию** (422 Unprocessable Entity):
 ```json
 {
   "error": "Ваше сообщение неприемлемо по следующей причине: Обнаружены нарушения в категориях: hate, harassment"
 }
 ```
+
+Отклонённое сообщение не сохраняется в БД и не ставится в очередь на уведомление.
 
 **Превышен лимит запросов** (429 Too Many Requests):
 ```json
@@ -567,12 +638,15 @@ GET /api/messages/by-comment?comment=доставка
     "ip": "192.168.1.100",
     "userAgent": "Mozilla/5.0",
     "comment": "Текст сообщения",
+    "status": "notified",
     "notificationSent": true,
     "createdAt": "2026-01-01T10:00:00+00:00",
     "updatedAt": "2026-01-01T10:00:00+00:00"
   }
 ]
 ```
+
+Поле `status` содержит одно из значений `new`, `moderated`, `notified` или `rejected`. Поле `notificationSent` оставлено для обратной совместимости и является вычисляемым: оно возвращает `true` только при `status = notified`. В БД такие сообщения не попадают со статусом `rejected`, так как отклонённые сообщения не сохраняются.
 
 ### Ошибки чтения
 
@@ -713,6 +787,10 @@ Email-уведомления не отправляются непосредст�
 ### DTO и валидация
 
 Входные данные API передаются через DTO и проверяются Symfony Validator до выполнения основной бизнес-логики.
+
+### Доменная модель сообщения
+
+Состояние сообщения защищено агрегатом `Message`: снаружи недоступен сеттер статуса, а переходы выполняются только методами `approve()`, `reject()` и `markAsNotified()`. Это не позволяет, например, отправить уведомление по сообщению, не прошедшему модерацию, или обработать одно сообщение дважды. Доменные исключения не зависят от HTTP и маппятся в коды ответов в `ExceptionListener`.
 
 ---
 

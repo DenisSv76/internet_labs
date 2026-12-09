@@ -5,6 +5,8 @@ namespace App\Tests;
 use App\DTO\MessageDto;
 use App\DTO\ModerateMessageDto;
 use App\Entity\Message;
+use App\Enum\MessageStatus;
+use App\Exception\MessageRejectedException;
 use App\Message\Notification;
 use App\Service\HuggingFaceModerationService;
 use App\Service\MessageService;
@@ -98,6 +100,65 @@ final class MessageServiceTest extends TestCase
         $result = $service->sendMessage($messageDto);
 
         $this->assertSame(123, $result);
+        $this->assertSame(MessageStatus::Moderated, $message->getStatus());
+    }
+
+    public function testSendMessageRejectsMessageWithoutPersisting(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $validator = $this->createMock(ValidatorInterface::class);
+        $moderationService = $this->createMock(HuggingFaceModerationService::class);
+        $bus = $this->createMock(MessageBusInterface::class);
+
+        $messageDto = new MessageDto(
+            name: 'John Doe',
+            email: 'john@example.com',
+            phone: '+123456789',
+            comment: 'Bad message',
+            ip: '127.0.0.1',
+            agent: 'PHPUnit',
+        );
+
+        $validator
+            ->expects($this->once())
+            ->method('validate')
+            ->with($messageDto)
+            ->willReturn(new ConstraintViolationList());
+
+        $moderationService
+            ->expects($this->once())
+            ->method('moderateMessage')
+            ->with($messageDto->comment)
+            ->willReturn(new ModerateMessageDto(
+                isAllowed: false,
+                explanation: 'Spam',
+            ));
+
+        $entityManager
+            ->expects($this->never())
+            ->method('persist');
+
+        $entityManager
+            ->expects($this->never())
+            ->method('flush');
+
+        $bus
+            ->expects($this->never())
+            ->method('dispatch');
+
+        $service = new MessageService(
+            entityManager: $entityManager,
+            validator: $validator,
+            moderationService: $moderationService,
+            bus: $bus,
+        );
+
+        $this->expectException(MessageRejectedException::class);
+        $this->expectExceptionMessage(
+            'Ваше сообщение неприемлемо по следующей причине: Spam'
+        );
+
+        $service->sendMessage($messageDto);
     }
 
     public function testSendMessageThrowsOnValidationErrors(): void

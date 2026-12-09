@@ -2,6 +2,9 @@
 
 namespace App\Entity;
 
+use App\Enum\MessageStatus;
+use App\Exception\MessageAlreadyProcessedException;
+use App\Exception\MessageNotModeratedException;
 use App\Repository\MessageRepository;
 use Doctrine\ORM\Mapping as ORM;
 use \DateTimeImmutable;
@@ -33,8 +36,8 @@ class Message
     #[ORM\Column(length: 255)]
     private ?string $comment = null;
 
-    #[ORM\Column]
-    private ?bool $notificationSent = false;
+    #[ORM\Column(type: 'string', length: 20, enumType: MessageStatus::class)]
+    private MessageStatus $status = MessageStatus::New;
 
     #[ORM\Column]
     private ?DateTimeImmutable $createdAt = null;
@@ -119,16 +122,88 @@ class Message
         return $this;
     }
 
-    public function isNotificationSent(): ?bool
+    public function getStatus(): MessageStatus
     {
-        return $this->notificationSent;
+        return $this->status;
     }
 
-    public function setNotificationSent(bool $notificationSent): static
+    public function isNotificationSent(): bool
     {
-        $this->notificationSent = $notificationSent;
+        return $this->isNotified();
+    }
 
-        return $this;
+    public function approve(): void
+    {
+        if (MessageStatus::New !== $this->status) {
+            throw new MessageAlreadyProcessedException(
+                'Сообщение уже было обработано.'
+            );
+        }
+
+        $this->status = MessageStatus::Moderated;
+    }
+
+    public function reject(): void
+    {
+        if (MessageStatus::New !== $this->status) {
+            throw new MessageAlreadyProcessedException(
+                'Сообщение уже было обработано.'
+            );
+        }
+
+        $this->status = MessageStatus::Rejected;
+    }
+
+    public function markAsNotified(): void
+    {
+        if (MessageStatus::Notified === $this->status) {
+            throw new MessageAlreadyProcessedException(
+                'Уведомление уже было отправлено.'
+            );
+        }
+
+        if (MessageStatus::Moderated !== $this->status) {
+            throw new MessageNotModeratedException(
+                'Нельзя отправить уведомление по сообщению, которое не прошло модерацию.'
+            );
+        }
+
+        $this->status = MessageStatus::Notified;
+    }
+
+    public function isModerated(): bool
+    {
+        return MessageStatus::Moderated === $this->status;
+    }
+
+    public function isNotified(): bool
+    {
+        return MessageStatus::Notified === $this->status;
+    }
+
+    public function isRejected(): bool
+    {
+        return MessageStatus::Rejected === $this->status;
+    }
+
+    public static function submit(
+        string $name,
+        string $email,
+        string $phone,
+        string $comment,
+        ?string $ip,
+        ?string $userAgent,
+    ): self {
+        $message = new self();
+        $message->name = $name;
+        $message->email = $email;
+        $message->phone = $phone;
+        $message->comment = $comment;
+        $message->ip = $ip;
+        $message->userAgent = $userAgent;
+        $message->status = MessageStatus::New;
+
+        return $message;
     }
 
     public function getCreatedAt(): ?DateTimeImmutable

@@ -26,7 +26,7 @@ class NotificationHandler
 
         if (!$message) {
             throw new \RuntimeException(
-                'Contact message not found: ' . $notification->contactMessageId
+                'Сообщение не найдено: ' . $notification->contactMessageId
             );
         }
 
@@ -44,7 +44,7 @@ class NotificationHandler
 
         $this->mailer->send($emailOwner);
         $this->mailer->send($emailCopy);
-        $message->setNotificationSent(true);
+        $message->markAsNotified();
         $this->entityManager->flush();
     }
 }
