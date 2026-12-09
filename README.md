@@ -35,6 +35,7 @@ Backend-проект на Symfony 7.4 / PHP 8.4, реализующий REST API
 ## ✨ Возможности
 
 - **📨 API формы обратной связи** — endpoint `POST /api/contact` для приёма сообщений от пользователей (имя, телефон, email, комментарий).
+- **🔎 API чтения сообщений** — `MessageController` и `MessageQueryService` предоставляют поиск сообщений по email, IP и комментарию, получение последних сообщений и подсчёт количества за период.
 - **🛡️ Модерация через Huggingface AI** — каждое сообщение проверяется через Huggingface API на наличие нежелательного контента (насилие, оскорбления, спам и т.д.).
 - **📧 Асинхронные уведомления** — после сохранения сообщения асинхронно отправляются два email: владельцу сайта и копия отправителю. Используется Symfony Messenger с транспортом на базе Doctrine (MySQL).
 - **⏱️ Rate Limiting** — защита API от злоупотреблений: не более 1 запроса в минуту с одного IP.
@@ -73,22 +74,22 @@ POST /api/contact
         │
         ▼
 ┌──────────────────┐
-│  ContactController│  ← принимает JSON-запрос
+│ ContactController│  ← принимает JSON-запрос
 └────────┬─────────┘
          │
          ▼
 ┌──────────────────┐
-│ RateLimiterService│  ← проверка лимита по IP (не более 10/мин)
+│RateLimiterService│  ← проверка лимита по IP (не более 10/мин)
 └────────┬─────────┘
          │ OK
          ▼
 ┌──────────────────┐
-│  MessageService   │
-│  ├─ Валидация DTO │  ← проверка полей (not blank, email, regex)
-│  ├─ Модерация     │  ← запрос к Huggingface AI
-│  ├─ Сохранение    │  ← запись в таблицу message (Doctrine)
-│  └─ Отправка в    │  ← dispatch async message
-│     очередь       │
+│  MessageService  │
+│  ├─ Валидация DTO│  ← проверка полей (not blank, email, regex)
+│  ├─ Модерация    │  ← запрос к Huggingface AI
+│  ├─ Сохранение   │  ← запись в таблицу message (Doctrine)
+│  └─ Отправка в   │  ← dispatch async message
+│     очередь      │
 └────────┬─────────┘
          │ (асинхронно)
          ▼
@@ -96,6 +97,27 @@ POST /api/contact
 │NotificationHandler│  ← обрабатывает сообщение из очереди
 │  ├─ Email владельцу│
 │  └─ Копия отправителю│
+└──────────────────┘
+```
+
+### Схема чтения сообщений
+
+```
+GET /api/messages/*
+        │
+        ▼
+┌──────────────────┐
+│ MessageController│  ← принимает query-параметры
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│MessageQueryService│  ← валидация параметров и выборка
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ MessageRepository│  ← Doctrine: findBy / QueryBuilder
 └──────────────────┘
 ```
 
@@ -122,6 +144,8 @@ POST /api/contact
 Тесты проверяют:
 
 * `ContactController` — обработку HTTP-запросов и ответы API;
+* `MessageController` — маршруты чтения, query-параметры, JSON-ответы и проброс исключений сервиса;
+* `MessageQueryService` — валидацию параметров чтения, работу с репозиторием и `QueryBuilder`;
 * `ExceptionListener` — обработку HTTP- и серверных ошибок, debug/prod поведение;
 * `HuggingFaceModerationService` — взаимодействие с сервисом модерации;
 * `MessageDto` — валидацию входных данных;
@@ -129,6 +153,25 @@ POST /api/contact
 * `NotificationHandler` — обработку асинхронных уведомлений;
 * `RateLimiterService` — ограничение частоты запросов;
 * `RequestLoggerListener` — логирование входящих запросов и исходящих ответов.
+
+### Тесты чтения сообщений
+
+Тесты чтения разделены по уровням:
+
+| Файл | Что мокается | Что проверяется |
+|---|---|---|
+| `tests/MessageControllerTest.php` | `MessageQueryService` | маршруты `GET /api/messages/*`, извлечение query-параметров, приведение `limit` к `int`, формат JSON и проброс исключений сервиса |
+| `tests/MessageQueryServiceTest.php` | `MessageRepository` | валидация email, IPv4/IPv6, `limit`, периода дат и комментария; вызовы `findBy()` и `QueryBuilder`; приведение `COUNT` к `int` |
+
+`MessageControllerTest` проверяет успешные ответы и проброс `UnprocessableEntityHttpException` из сервиса. Отдельно покрыт случай отсутствующего query-параметра: контроллер передаёт `null`, а сервис с сигнатурой `?string` выбрасывает `422`, а не `TypeError`.
+
+`MessageQueryServiceTest` проверяет:
+
+* `findByEmail()` — валидный email, `null`, пустую строку, невалидный формат и длину больше 100 символов;
+* `findByIp()` — IPv4, IPv6, `null`, пустую строку и невалидный IP;
+* `findLatest()` — значение по умолчанию 50, явно заданный `limit`, границы 1 и 100, некорректные значения;
+* `countByCreatedAtBetween()` — корректный период, одинаковые даты, пустые/невалидные даты и `from > to`;
+* `findByComment()` — частичный поиск через `LIKE`, сортировку по `createdAt DESC`, граничную длину 255 и пустые значения.
 
 Запуск всех тестов:
 
@@ -178,7 +221,8 @@ symf_internet_lab/
 ├── src/
 │   ├── Kernel.php              # Ядро приложения
 │   ├── Controller/
-│   │   └── ContactController.php   # Контроллер формы обратной связи
+│   │   ├── ContactController.php   # Контроллер формы обратной связи
+│   │   └── MessageController.php   # Чтение сообщений: поиск, последние, count
 │   ├── DTO/
 │   │   ├── MessageDto.php          # DTO с валидацией полей сообщения
 │   │   └──  ModerateMessageDto.php  # DTO результата модерации OpenAI
@@ -194,8 +238,13 @@ symf_internet_lab/
 │   │   └── MessageRepository.php   # Репозиторий Doctrine
 │   └── Service/
 │       ├── MessageService.php               # Бизнес-логика: валидация, модерация, сохранение
+│       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
 │       ├── HuggingFaceModerationService.php # Интеграция с HuggingFace API
 │       └── RateLimiterService.php           # Сервис rate limiting
+├── tests/
+│   ├── MessageControllerTest.php      # Тесты HTTP-слоя чтения сообщений
+│   ├── MessageQueryServiceTest.php    # Тесты MessageQueryService
+│   └── ...                            # Остальные тесты проекта
 └── docs/                        # Документация (от поставщика шаблона)
 ```
 
@@ -390,7 +439,7 @@ docker compose logs worker
 http://localhost:8080/api/doc
 ```
 
-### Единственный endpoint
+### Endpoints
 
 #### `POST /api/contact`
 
@@ -441,6 +490,110 @@ http://localhost:8080/api/doc
   "error": "Too many requests"
 }
 ```
+
+### Чтение сообщений
+
+Эндпоинты `MessageController` возвращают сохранённые сообщения. Все методы отвечают JSON. Списки сортируются по `createdAt DESC`.
+
+> ⚠️ Сейчас эндпоинты чтения не защищены авторизацией. Они содержат персональные данные (email, телефон, IP, User-Agent), поэтому перед публикацией их необходимо закрыть `ROLE_ADMIN` или API-key.
+
+| Метод контроллера | HTTP-запрос | Параметры |
+|---|---|---|
+| `findByEmail()` | `GET /api/messages/by-email` | `email` — обязательный, валидный email |
+| `findByIp()` | `GET /api/messages/by-ip` | `ip` — обязательный, валидный IPv4/IPv6 |
+| `findLatest()` | `GET /api/messages/latest` | `limit` — необязательный, целое число от 1 до 100, по умолчанию 50 |
+| `countByCreatedAtBetween()` | `GET /api/messages/count` | `from`, `to` — обязательные даты |
+| `findByComment()` | `GET /api/messages/by-comment` | `comment` — обязательный, до 255 символов |
+
+#### Поиск по email
+
+```http
+GET /api/messages/by-email?email=ivan@example.com
+```
+
+Возвращает массив сообщений с указанным email.
+
+#### Поиск по IP
+
+```http
+GET /api/messages/by-ip?ip=192.168.1.100
+```
+
+Возвращает массив сообщений с указанным IP.
+
+#### Последние сообщения
+
+```http
+GET /api/messages/latest?limit=10
+```
+
+Возвращает последние `limit` сообщений. Если `limit` не передан, используется 50. Допустимый диапазон — от 1 до 100.
+
+#### Количество сообщений за период
+
+```http
+GET /api/messages/count?from=2026-01-01T00:00:00%2B00:00&to=2026-12-31T23:59:59%2B00:00
+```
+
+Период включительный: учитываются сообщения с `createdAt >= from` и `createdAt <= to`.
+
+Ответ:
+
+```json
+{
+  "count": 42
+}
+```
+
+#### Поиск по комментарию
+
+```http
+GET /api/messages/by-comment?comment=доставка
+```
+
+Поиск частичный: используется `LIKE %comment%`, поэтому находятся сообщения, в комментарии которых встречается указанная строка.
+
+### Формат ответа для списков
+
+Эндпоинты `by-email`, `by-ip`, `latest` и `by-comment` возвращают массив сообщений:
+
+```json
+[
+  {
+    "id": 1,
+    "name": "Иван",
+    "email": "ivan@example.com",
+    "phone": "+79991234567",
+    "ip": "192.168.1.100",
+    "userAgent": "Mozilla/5.0",
+    "comment": "Текст сообщения",
+    "notificationSent": true,
+    "createdAt": "2026-01-01T10:00:00+00:00",
+    "updatedAt": "2026-01-01T10:00:00+00:00"
+  }
+]
+```
+
+### Ошибки чтения
+
+Некорректные параметры возвращают `422 Unprocessable Entity`:
+
+```json
+{
+  "error": "Некорректный формат email."
+}
+```
+
+Возможные ошибки:
+
+- пустой или некорректный `email`;
+- пустой или некорректный `ip`;
+- `limit` вне диапазона 1–100;
+- отсутствующая или некорректная дата `from`/`to`;
+- `from` больше `to`;
+- пустой комментарий или комментарий длиннее 255 символов.
+
+Rate limiting к эндпоинтам чтения пока не применяется.
 
 ---
 
