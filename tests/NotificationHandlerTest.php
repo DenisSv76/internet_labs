@@ -214,7 +214,7 @@ class NotificationHandlerTest extends TestCase
             $this->fail('Ожидалось RuntimeException');
         } catch (\RuntimeException $exception) {
             $this->assertSame(
-                'Contact message not found: 999',
+                'Сообщение не найдено: 999',
                 $exception->getMessage()
             );
         }

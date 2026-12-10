@@ -309,12 +309,12 @@ symf_internet_lab/
 │       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
 │       ├── HuggingFaceModerationService.php # Интеграция с HuggingFace API
 │       └── RateLimiterService.php           # Сервис rate limiting
-├── tests/
-│   ├── MessageControllerTest.php      # Тесты HTTP-слоя чтения сообщений
-│   ├── MessageQueryServiceTest.php    # Тесты MessageQueryService
-│   ├── MessageTest.php                # Тесты доменной логики статусов Message
-│   └── ...                            # Остальные тесты проекта
-└── docs/                        # Документация (от поставщика шаблона)
+└── tests/
+    ├── MessageControllerTest.php      # Тесты HTTP-слоя чтения сообщений
+    ├── MessageQueryServiceTest.php    # Тесты MessageQueryService
+    ├── MessageTest.php                # Тесты доменной логики статусов Message
+    └── ...                            # Остальные тесты проекта
+
 ```
 
 ---

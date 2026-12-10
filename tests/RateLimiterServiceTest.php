@@ -77,7 +77,7 @@ class RateLimiterServiceTest extends TestCase
             $this->fail('Ожидалось TooManyRequestsHttpException');
         } catch (TooManyRequestsHttpException $exception) {
             $this->assertSame(
-                'Too many requests',
+                'Слишком много запросов',
                 $exception->getMessage()
             );
         }
