@@ -79,7 +79,7 @@ POST /api/contact
          │
          ▼
 ┌──────────────────┐
-│RateLimiterService│  ← проверка лимита по IP (не более 10/мин)
+│RateLimiterService│  ← проверка лимита по IP (не более 1/мин)
 └────────┬─────────┘
          │ OK
          ▼
@@ -271,7 +271,7 @@ symf_internet_lab/
 │       ├── messenger.yaml      # Symfony Messenger (async транспорт)
 │       ├── monolog.yaml        # Логирование (каналы, хендлеры)
 │       ├── nelmio_api_doc.yaml # Swagger-документация
-│       ├── rate_limiter.yaml   # Rate Limiter (token_bucket: 10/мин)
+│       ├── rate_limiter.yaml   # Rate Limiter (token_bucket: 1/мин)
 │       ├── security.yaml       # Базовая конфигурация безопасности
 │       ├── validator.yaml      # Symfony Validator
 │       └── mailer.yaml         # Mailer (SMTP)
@@ -287,7 +287,7 @@ symf_internet_lab/
 │   │   └── MessageController.php   # Чтение сообщений: поиск, последние, count
 │   ├── DTO/
 │   │   ├── MessageDto.php          # DTO с валидацией полей сообщения
-│   │   └──  ModerateMessageDto.php  # DTO результата модерации OpenAI
+│   │   └──  ModerateMessageDto.php  # DTO результата модерации Hugging Face
 │   ├── Entity/
 │   │   └── Message.php             # Сущность Doctrine (таблица message) с бизнес-методами
 │   ├── Enum/
@@ -539,7 +539,7 @@ http://localhost:8080/api/doc
 }
 ```
 
-**Ошибка валидации** (400 Bad Request):
+**Ошибка валидации** (422 Unprocessable Entity):
 ```json
 {
   "error": "There are errors ..."
@@ -558,7 +558,7 @@ http://localhost:8080/api/doc
 **Превышен лимит запросов** (429 Too Many Requests):
 ```json
 {
-  "error": "Too many requests"
+  "error": "Слишком много запросов"
 }
 ```
 
@@ -712,12 +712,6 @@ Rate limiting к эндпоинтам чтения пока не применя�
 |---|---|---|
 | `RATE_LIMIT_TOKENS` | Количество потребляемых токенов за запрос | `1` |
 
-### Lock
-
-| Переменная | Описание | По умолчанию |
-|---|---|---|
-| `LOCK_DSN` | DSN для блокировок | `flock` |
-
 ---
 
 ## 📊 Логирование
@@ -804,7 +798,6 @@ MIT License — см. файл [LICENSE](LICENSE).
 
 - [Symfony документация](https://symfony.com/doc/current/index.html)
 - [FrankenPHP документация](https://frankenphp.dev/docs/)
-- [OpenAI Moderation API](https://platform.openai.com/docs/guides/moderation)
 - [Symfony Messenger](https://symfony.com/doc/current/messenger.html)
 - [Symfony Rate Limiter](https://symfony.com/doc/current/rate_limiter.html)
 - [Doctrine ORM](https://www.doctrine-project.org/projects/doctrine-orm/en/current/)
