@@ -77,10 +77,6 @@ final class ExceptionListenerTest extends TestCase
             ['error' => 'Invalid request'],
             json_decode($response->getContent(), true)
         );
-        self::assertSame(
-            '*',
-            $response->headers->get('Access-Control-Allow-Origin')
-        );
     }
 
     public function testHandlesServerErrorInDebugMode(): void
@@ -140,11 +136,6 @@ final class ExceptionListenerTest extends TestCase
             $exception->getLine(),
             $body['line']
         );
-
-        self::assertSame(
-            '*',
-            $response->headers->get('Access-Control-Allow-Origin')
-        );
     }
 
     public function testHandlesServerErrorInProductionMode(): void
@@ -196,11 +187,6 @@ final class ExceptionListenerTest extends TestCase
         self::assertArrayNotHasKey('class', $body);
         self::assertArrayNotHasKey('file', $body);
         self::assertArrayNotHasKey('line', $body);
-
-        self::assertSame(
-            '*',
-            $response->headers->get('Access-Control-Allow-Origin')
-        );
     }
 
     public function testLogsServerError(): void
@@ -316,10 +302,6 @@ final class ExceptionListenerTest extends TestCase
             ['error' => 'Сообщение отклонено модерацией.'],
             json_decode($response->getContent(), true)
         );
-        self::assertSame(
-            '*',
-            $response->headers->get('Access-Control-Allow-Origin')
-        );
     }
 
     public function testHandlesMessageNotModeratedExceptionWith409(): void
@@ -356,10 +338,6 @@ final class ExceptionListenerTest extends TestCase
             ['error' => 'Сообщение не прошло модерацию.'],
             json_decode($response->getContent(), true)
         );
-        self::assertSame(
-            '*',
-            $response->headers->get('Access-Control-Allow-Origin')
-        );
     }
 
     public function testHandlesMessageAlreadyProcessedExceptionWith409(): void
@@ -395,10 +373,6 @@ final class ExceptionListenerTest extends TestCase
         self::assertSame(
             ['error' => 'Сообщение уже обработано.'],
             json_decode($response->getContent(), true)
-        );
-        self::assertSame(
-            '*',
-            $response->headers->get('Access-Control-Allow-Origin')
         );
     }
 

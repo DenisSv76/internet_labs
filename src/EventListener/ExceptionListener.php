@@ -71,7 +71,6 @@ class ExceptionListener
         }
 
         $response = new JsonResponse($body, $statusCode);
-        $response->headers->set('Access-Control-Allow-Origin', '*');
 
         $event->setResponse($response);
     }
