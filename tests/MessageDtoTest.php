@@ -35,6 +35,18 @@ class MessageDtoTest extends KernelTestCase
         $this->assertCount(0, $violations);
     }
 
+    public function testNullValuesProduceNotBlankViolations(): void
+    {
+        $dto = new MessageDto();
+
+        $violations = $this->validator->validate($dto);
+
+        $this->assertViolationMessage($violations, 'Имя не может быть пустым');
+        $this->assertViolationMessage($violations, 'Email не может быть пустым');
+        $this->assertViolationMessage($violations, 'Телефон не может быть пустым');
+        $this->assertViolationMessage($violations, 'Комментарий не может быть пустым');
+    }
+
     public function testNameCannotBeBlank(): void
     {
         $dto = new MessageDto(

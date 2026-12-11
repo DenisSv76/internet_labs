@@ -12,19 +12,14 @@ use App\Service\HuggingFaceModerationService;
 use App\Service\MessageService;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Validator\ConstraintViolationInterface;
-use Symfony\Component\Validator\ConstraintViolationList;
-use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class MessageServiceTest extends TestCase
 {
     public function testSendMessagePersistsAndDispatches(): void
     {
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $validator = $this->createMock(ValidatorInterface::class);
         $moderationService = $this->createMock(HuggingFaceModerationService::class);
         $bus = $this->createMock(MessageBusInterface::class);
 
@@ -36,12 +31,6 @@ final class MessageServiceTest extends TestCase
             ip: '127.0.0.1',
             agent: 'PHPUnit',
         );
-
-        $validator
-            ->expects($this->once())
-            ->method('validate')
-            ->with($messageDto)
-            ->willReturn(new ConstraintViolationList());
 
         $moderationService
             ->expects($this->once())
@@ -92,7 +81,6 @@ final class MessageServiceTest extends TestCase
 
         $service = new MessageService(
             entityManager: $entityManager,
-            validator: $validator,
             moderationService: $moderationService,
             bus: $bus,
         );
@@ -106,7 +94,6 @@ final class MessageServiceTest extends TestCase
     public function testSendMessageRejectsMessageWithoutPersisting(): void
     {
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $validator = $this->createMock(ValidatorInterface::class);
         $moderationService = $this->createMock(HuggingFaceModerationService::class);
         $bus = $this->createMock(MessageBusInterface::class);
 
@@ -118,12 +105,6 @@ final class MessageServiceTest extends TestCase
             ip: '127.0.0.1',
             agent: 'PHPUnit',
         );
-
-        $validator
-            ->expects($this->once())
-            ->method('validate')
-            ->with($messageDto)
-            ->willReturn(new ConstraintViolationList());
 
         $moderationService
             ->expects($this->once())
@@ -148,7 +129,6 @@ final class MessageServiceTest extends TestCase
 
         $service = new MessageService(
             entityManager: $entityManager,
-            validator: $validator,
             moderationService: $moderationService,
             bus: $bus,
         );
@@ -157,62 +137,6 @@ final class MessageServiceTest extends TestCase
         $this->expectExceptionMessage(
             'Ваше сообщение неприемлемо по следующей причине: Spam'
         );
-
-        $service->sendMessage($messageDto);
-    }
-
-    public function testSendMessageThrowsOnValidationErrors(): void
-    {
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $validator = $this->createMock(ValidatorInterface::class);
-        $moderationService = $this->createMock(HuggingFaceModerationService::class);
-        $bus = $this->createMock(MessageBusInterface::class);
-
-        $messageDto = new MessageDto(
-            name: '',
-            email: 'invalid-email',
-            phone: '',
-            comment: '',
-            ip: '127.0.0.1',
-            agent: 'PHPUnit',
-        );
-
-        $violations = new ConstraintViolationList();
-
-        $violation = $this->createStub(ConstraintViolationInterface::class);
-
-        $violations->add($violation);
-
-        $validator
-            ->expects($this->once())
-            ->method('validate')
-            ->with($messageDto)
-            ->willReturn($violations);
-
-        $moderationService
-            ->expects($this->never())
-            ->method('moderateMessage');
-
-        $entityManager
-            ->expects($this->never())
-            ->method('persist');
-
-        $entityManager
-            ->expects($this->never())
-            ->method('flush');
-
-        $bus
-            ->expects($this->never())
-            ->method('dispatch');
-
-        $service = new MessageService(
-            entityManager: $entityManager,
-            validator: $validator,
-            moderationService: $moderationService,
-            bus: $bus,
-        );
-
-        $this->expectException(UnprocessableEntityHttpException::class);
 
         $service->sendMessage($messageDto);
     }

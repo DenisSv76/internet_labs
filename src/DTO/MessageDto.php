@@ -6,8 +6,6 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 class MessageDto
 {
-    public ?int $id = null;
-
     #[Assert\NotBlank(message: 'Имя не может быть пустым')]
     #[Assert\Length(
         min: 2,
@@ -58,10 +56,10 @@ class MessageDto
     public ?string $comment = null;
 
     public function __construct(
-        string $name,
-        string $email,
-        string $phone,
-        string $comment,
+        ?string $name = null,
+        ?string $email = null,
+        ?string $phone = null,
+        ?string $comment = null,
         ?string $ip = null,
         ?string $agent = null,
     ) {

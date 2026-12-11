@@ -75,6 +75,7 @@ POST /api/contact
         ▼
 ┌──────────────────┐
 │ ContactController│  ← принимает JSON-запрос
+│  ├─ Валидация DTO│  ← MapRequestPayload (not blank, email, regex)
 └────────┬─────────┘
          │
          ▼
@@ -85,7 +86,6 @@ POST /api/contact
          ▼
 ┌──────────────────┐
 │  MessageService  │
-│  ├─ Валидация DTO│  ← проверка полей (not blank, email, regex)
 │  ├─ Модерация    │  ← запрос к Huggingface AI
 │  ├─ Сохранение   │  ← запись в таблицу message (Doctrine)
 │  └─ Отправка в   │  ← dispatch async message
@@ -184,7 +184,7 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 * `ExceptionListener` — обработку HTTP-, доменных и серверных ошибок, debug/prod поведение;
 * `HuggingFaceModerationService` — взаимодействие с сервисом модерации;
 * `MessageDto` — валидацию входных данных;
-* `MessageService` — валидацию, модерацию, сохранение только разрешённых сообщений и отправку уведомлений;
+* `MessageService` — модерацию, сохранение только разрешённых сообщений и отправку уведомлений;
 * `NotificationHandler` — обработку асинхронных уведомлений и перевод сообщения в `Notified`;
 * `RateLimiterService` — ограничение частоты запросов;
 * `RequestLoggerListener` — логирование входящих запросов и исходящих ответов.
@@ -232,7 +232,7 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 | `MessageNotModeratedException` | `409` |
 | `MessageAlreadyProcessedException` | `409` |
 
-Для всех трёх случаев дополнительно проверяется тело ответа `{"error": "..."}` и заголовок `Access-Control-Allow-Origin: *`.
+Для всех трёх случаев дополнительно проверяется тело ответа `{"error": "..."}`.
 
 Запуск всех тестов:
 
@@ -305,7 +305,7 @@ symf_internet_lab/
 │   ├── Repository/
 │   │   └── MessageRepository.php   # Репозиторий Doctrine
 │   └── Service/
-│       ├── MessageService.php               # Бизнес-логика: валидация, модерация, сохранение
+│       ├── MessageService.php               # Бизнес-логика: модерация, сохранение
 │       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
 │       ├── HuggingFaceModerationService.php # Интеграция с HuggingFace API
 │       └── RateLimiterService.php           # Сервис rate limiting
@@ -780,7 +780,7 @@ Email-уведомления не отправляются непосредст�
 
 ### DTO и валидация
 
-Входные данные API передаются через DTO и проверяются Symfony Validator до выполнения основной бизнес-логики.
+Входные данные API передаются через DTO и проверяются Symfony Validator в `ContactController` с помощью `#[MapRequestPayload]` до выполнения основной бизнес-логики.
 
 ### Доменная модель сообщения
 
