@@ -4,8 +4,8 @@ namespace App\Service;
 
 use App\Entity\Message;
 use App\Repository\MessageRepository;
-use \DateTimeImmutable;
-use \Exception;
+use DateTimeImmutable;
+use Exception;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 class MessageQueryService

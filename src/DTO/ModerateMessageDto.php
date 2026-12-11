@@ -2,7 +2,7 @@
 
 namespace App\DTO;
 
-class ModerateMessageDto
+final class ModerateMessageDto
 {
     public function __construct(
         public bool $isAllowed,

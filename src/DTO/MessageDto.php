@@ -4,7 +4,7 @@ namespace App\DTO;
 
 use Symfony\Component\Validator\Constraints as Assert;
 
-class MessageDto
+final class MessageDto
 {
     #[Assert\NotBlank(message: 'Имя не может быть пустым')]
     #[Assert\Length(

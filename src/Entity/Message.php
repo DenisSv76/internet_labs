@@ -7,7 +7,7 @@ use App\Exception\MessageAlreadyProcessedException;
 use App\Exception\MessageNotModeratedException;
 use App\Repository\MessageRepository;
 use Doctrine\ORM\Mapping as ORM;
-use \DateTimeImmutable;
+use DateTimeImmutable;
 
 #[ORM\Entity(repositoryClass: MessageRepository::class)]
 #[ORM\HasLifecycleCallbacks]
