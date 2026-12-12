@@ -8,8 +8,9 @@ Backend-проект на Symfony 7.4 / PHP 8.4, реализующий REST API
 - сохранение данных через Doctrine ORM;
 - асинхронная отправка email через Symfony Messenger;
 - rate limiting;
+- API-key-авторизация админских эндпоинтов;
 - HTTP-логирование;
-- OpenAPI/Swagger-документация;
+- OpenAPI-документация (JSON, `/api/doc.json`);
 - Docker-окружения для разработки и production.
 
 ---
@@ -25,6 +26,7 @@ Backend-проект на Symfony 7.4 / PHP 8.4, реализующий REST API
 - [Быстрый старт (разработка)](#-быстрый-старт-разработка)
 - [Развёртывание в production](#-развёртывание-в-production)
 - [API-документация](#-api-документация)
+- [Админская авторизация (API-key)](#-админская-авторизация-api-key)
 - [Переменные окружения](#-переменные-окружения)
 - [Логирование](#-логирование)
 - [Engineering decisions](#-engineering-decisions)
@@ -36,12 +38,13 @@ Backend-проект на Symfony 7.4 / PHP 8.4, реализующий REST API
 
 - **📨 API формы обратной связи** — endpoint `POST /api/contact` для приёма сообщений от пользователей (имя, телефон, email, комментарий).
 - **🔎 API чтения сообщений** — `MessageController` и `MessageQueryService` предоставляют поиск сообщений по email, IP и комментарию, получение последних сообщений и подсчёт количества за период.
+- **🔐 API-key-авторизация** — эндпоинты чтения защищены Bearer-ключом. Публичными остаются только `POST /api/contact` и `GET /api/doc.json`.
 - **🛡️ Модерация через Huggingface AI** — каждое сообщение проверяется через Huggingface API на наличие нежелательного контента (насилие, оскорбления, спам и т.д.).
 - **📧 Асинхронные уведомления** — после сохранения сообщения асинхронно отправляются два email: владельцу сайта и копия отправителю. Используется Symfony Messenger с транспортом на базе Doctrine (MySQL).
 - **⏱️ Rate Limiting** — защита API от злоупотреблений: не более 1 запроса в минуту с одного IP.
 - **📝 Валидация данных** — строгая валидация всех полей сообщения через DTO и Symfony Validator.
 - **📊 Логирование запросов** — все входящие запросы и исходящие ответы логируются в отдельный файл `requests.log` через кастомный event listener.
-- **📖 API-документация** — автоматически генерируемая документация Swagger/OpenAPI через NelmioApiDocBundle (доступна по `/api/doc`).
+- **📖 API-документация** — автоматически генерируемая OpenAPI-спецификация через NelmioApiDocBundle (JSON доступен по `/api/doc.json`).
 - **🐳 Полная Docker-инфраструктура** — разработка и production через Docker Compose, FrankenPHP + Caddy в качестве веб-сервера, MySQL 8, Mailpit для тестирования почты.
 
 ---
@@ -60,7 +63,7 @@ Backend-проект на Symfony 7.4 / PHP 8.4, реализующий REST API
 | **Отправка почты** | Symfony Mailer (SMTP Яндекс) |
 | **Rate Limiting** | Symfony Rate Limiter (Token Bucket) |
 | **Логирование** | Monolog |
-| **API-документация** | NelmioApiDocBundle (Swagger/OpenAPI) |
+| **API-документация** | NelmioApiDocBundle (OpenAPI JSON) |
 | **Контейнеризация** | Docker + Docker Compose |
 
 ---
@@ -179,6 +182,9 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 
 * `ContactController` — обработку HTTP-запросов и ответы API;
 * `MessageController` — маршруты чтения, query-параметры, JSON-ответы и проброс исключений сервиса;
+* `MessageApiSecurityTest` — реальный firewall: `401` без ключа и с неверным ключом, `200` с валидным ключом, публичный `POST /api/contact`, CORS и OpenAPI;
+* `ApiKeyHandler` — проверку ключа, SHA-256 хеша и ошибок аутентификации;
+* `GenerateApiKeyCommand` — генерацию ключа и соответствующего хеша;
 * `MessageQueryService` — валидацию параметров чтения, работу с репозиторием и `QueryBuilder`;
 * `Message` — доменную логику: статусы и правила переходов `approve()`, `reject()`, `markAsNotified()`;
 * `ExceptionListener` — обработку HTTP-, доменных и серверных ошибок, debug/prod поведение;
@@ -234,6 +240,24 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 
 Для всех трёх случаев дополнительно проверяется тело ответа `{"error": "..."}`.
 
+### Тесты безопасности
+
+`tests/MessageApiSecurityTest.php` проходит через реальный firewall и проверяет:
+
+* `401` и JSON `{"error":"Unauthorized"}` без ключа;
+* `401` с неверным ключом;
+* `200` с валидным ключом;
+* отказ при передаче ключа в query-параметре;
+* публичный доступ к `POST /api/contact`;
+* публичный доступ к `GET /api/doc.json`;
+* прохождение CORS preflight.
+
+`tests/Security/ApiKeyHandlerTest.php` проверяет сам handler: корректный ключ, неверный ключ, пустой хеш, некорректный формат хеша и отсутствие ключа в тексте исключения.
+
+`tests/Command/GenerateApiKeyCommandTest.php` проверяет формат ключа и совпадение SHA-256 хеша.
+
+Тестовый ключ `test-admin-key` и его хеш задаются только в `config/services_test.yaml`. Реальный ключ из `.env.local` в тестах не используется.
+
 Запуск всех тестов:
 
 ```bash
@@ -261,7 +285,8 @@ symf_internet_lab/
 │       ├── 20-app.dev.ini      # Dev PHP-настройки (Xdebug)
 │       └── 20-app.prod.ini     # Production PHP-настройки (opcache)
 ├── config/
-│   ├── services.yaml           # DI-контейнер: привязка аргументов сервисов
+│   ├── services.yaml           # DI-контейнер: общие сервисы
+│   ├── services_test.yaml      # Тестовые переопределения (ключ, public-сервис)
 │   ├── routes.yaml             # Роутинг контроллеров
 │   ├── bundles.php             # Регистрация бандлов
 │   └── packages/
@@ -270,9 +295,9 @@ symf_internet_lab/
 │       ├── framework.yaml      # Symfony Framework
 │       ├── messenger.yaml      # Symfony Messenger (async транспорт)
 │       ├── monolog.yaml        # Логирование (каналы, хендлеры)
-│       ├── nelmio_api_doc.yaml # Swagger-документация
+│       ├── nelmio_api_doc.yaml # OpenAPI-документация
 │       ├── rate_limiter.yaml   # Rate Limiter (token_bucket: 1/мин)
-│       ├── security.yaml       # Базовая конфигурация безопасности
+│       ├── security.yaml       # Firewall API-key и access_control
 │       ├── validator.yaml      # Symfony Validator
 │       └── mailer.yaml         # Mailer (SMTP)
 ├── migrations/
@@ -282,6 +307,8 @@ symf_internet_lab/
 │   └── index.php               # Фронт-контроллер
 ├── src/
 │   ├── Kernel.php              # Ядро приложения
+│   ├── Command/
+│   │   └── GenerateApiKeyCommand.php # Генерация API-ключа и SHA-256 хеша
 │   ├── Controller/
 │   │   ├── ContactController.php   # Контроллер формы обратной связи
 │   │   └── MessageController.php   # Чтение сообщений: поиск, последние, count
@@ -304,12 +331,22 @@ symf_internet_lab/
 │   │   └── NotificationHandler.php # Обработчик: отправка email-уведомлений
 │   ├── Repository/
 │   │   └── MessageRepository.php   # Репозиторий Doctrine
+│   ├── Security/
+│   │   ├── ApiKeyHandler.php
+│   │   ├── ApiKeyAuthenticationEntryPoint.php
+│   │   ├── ApiKeyAuthenticationFailureHandler.php
+│   │   └── ApiKeyAccessDeniedHandler.php
 │   └── Service/
 │       ├── MessageService.php               # Бизнес-логика: модерация, сохранение
 │       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
 │       ├── HuggingFaceModerationService.php # Интеграция с HuggingFace API
 │       └── RateLimiterService.php           # Сервис rate limiting
 └── tests/
+    ├── Command/
+    │   └── GenerateApiKeyCommandTest.php
+    ├── Security/
+    │   └── ApiKeyHandlerTest.php
+    ├── MessageApiSecurityTest.php     # Тесты firewall и API-key
     ├── MessageControllerTest.php      # Тесты HTTP-слоя чтения сообщений
     ├── MessageQueryServiceTest.php    # Тесты MessageQueryService
     ├── MessageTest.php                # Тесты доменной логики статусов Message
@@ -328,6 +365,7 @@ symf_internet_lab/
   - `8443` (HTTPS/HTTP3)
   - `9306` (MySQL, только если нужен внешний доступ)
 - **API-ключ HuggingFace AI** (для работы модерации сообщений)
+- **Админский API-ключ** и его SHA-256 хеш в `ADMIN_API_KEY_HASH` (для защищённых эндпоинтов)
 
 ---
 
@@ -365,6 +403,10 @@ MAILER_DSN=smtp://user@mail.ru:password@smtp.mail.ru:465?encryption=ssl
 # Секретный ключ приложения
 APP_SECRET=ваш_сгенерированный_секрет
 
+# SHA-256 хеш админского API-ключа для защищённых эндпоинтов
+# Сгенерировать: docker compose exec php bin/console app:api-key:generate
+ADMIN_API_KEY_HASH=ваш_sha256_хеш
+
 # Настройки MySQL (опционально, есть значения по умолчанию)
 MYSQL_ROOT_PASSWORD=root
 MYSQL_USER=user
@@ -373,6 +415,14 @@ MYSQL_DATABASE=landing
 ```
 
 > ⚠️ **Важно**: файл `.env.local` не коммитится в Git (он в `.gitignore`). Используйте его для хранения чувствительных данных.
+
+После запуска контейнеров (шаг 3) сгенерируйте админский ключ и добавьте его хеш в `.env.local`:
+
+```bash
+docker compose exec php bin/console app:api-key:generate
+```
+
+Подробнее — в разделе [Админская авторизация (API-key)](#-админская-авторизация-api-key).
 
 ### 3. Запуск Docker-контейнеров
 
@@ -419,6 +469,15 @@ curl -X POST http://localhost:8080/api/contact \
 {"message_id": 1}
 ```
 
+Проверка защищённого эндпоинта:
+
+```bash
+export ADMIN_API_KEY='ak_...'
+
+curl -H "Authorization: Bearer $ADMIN_API_KEY" \
+  http://localhost:8080/api/messages/latest
+```
+
 Также доступна [Postman-коллекция](postman/collection.json) с готовыми примерами всех сценариев (успех, ошибки валидации, модерация, rate limit).
 
 ### 7. Полезные команды для разработки
@@ -451,6 +510,7 @@ docker compose exec php bin/console messenger:stats
 ```ini
 APP_ENV=prod
 APP_SECRET=<сгенерированный-секрет>
+ADMIN_API_KEY_HASH=<sha256-хеш-админского-ключа>
 HUGGINGFACE_API_KEY="sk-ваш-продакшн-ключ"
 MY_EMAIL=ваша@почта(замените на свою почту!)
 MAILER_DSN=smtp://ваша@почта:пароль@smtp.ваша@почта:465?encryption=ssl(замените на подключение к своей почте)
@@ -502,11 +562,13 @@ docker compose logs worker
 
 ## 📖 API-документация
 
-После запуска проекта Swagger-документация доступна по адресу:
+После запуска проекта OpenAPI-спецификация доступна в JSON:
 
+```text
+http://localhost:8080/api/doc.json
 ```
-http://localhost:8080/api/doc
-```
+
+> Swagger UI в текущей конфигурации не включён: маршрут `app.swagger_ui` закомментирован, а `twig`/`asset` не установлены. JSON можно открыть в браузере или импортировать в Postman, Insomnia или Redoc.
 
 ### Endpoints
 
@@ -566,20 +628,23 @@ http://localhost:8080/api/doc
 
 Эндпоинты `MessageController` возвращают сохранённые сообщения. Все методы отвечают JSON. Списки сортируются по `createdAt DESC`.
 
-> ⚠️ Сейчас эндпоинты чтения не защищены авторизацией. Они содержат персональные данные (email, телефон, IP, User-Agent), поэтому перед публикацией их необходимо закрыть `ROLE_ADMIN` или API-key.
+> 🔐 Эндпоинты чтения защищены API-key и требуют `ROLE_ADMIN`. Публичными остаются `POST /api/contact` и `GET /api/doc.json`. Подробнее — в разделе [Админская авторизация (API-key)](#-админская-авторизация-api-key).
 
-| Метод контроллера | HTTP-запрос | Параметры |
-|---|---|---|
-| `findByEmail()` | `GET /api/messages/by-email` | `email` — обязательный, валидный email |
-| `findByIp()` | `GET /api/messages/by-ip` | `ip` — обязательный, валидный IPv4/IPv6 |
-| `findLatest()` | `GET /api/messages/latest` | `limit` — необязательный, целое число от 1 до 100, по умолчанию 50 |
-| `countByCreatedAtBetween()` | `GET /api/messages/count` | `from`, `to` — обязательные даты |
-| `findByComment()` | `GET /api/messages/by-comment` | `comment` — обязательный, до 255 символов |
+| Метод контроллера | HTTP-запрос | Параметры | Доступ |
+|---|---|---|---|
+| `findByEmail()` | `GET /api/messages/by-email` | `email` — обязательный, валидный email | `ROLE_ADMIN` |
+| `findByIp()` | `GET /api/messages/by-ip` | `ip` — обязательный, валидный IPv4/IPv6 | `ROLE_ADMIN` |
+| `findLatest()` | `GET /api/messages/latest` | `limit` — необязательный, целое число от 1 до 100, по умолчанию 50 | `ROLE_ADMIN` |
+| `countByCreatedAtBetween()` | `GET /api/messages/count` | `from`, `to` — обязательные даты | `ROLE_ADMIN` |
+| `findByComment()` | `GET /api/messages/by-comment` | `comment` — обязательный, до 255 символов | `ROLE_ADMIN` |
+
+Все примеры ниже требуют заголовок `Authorization: Bearer <key>`.
 
 #### Поиск по email
 
 ```http
 GET /api/messages/by-email?email=ivan@example.com
+Authorization: Bearer ak_...
 ```
 
 Возвращает массив сообщений с указанным email.
@@ -667,7 +732,147 @@ GET /api/messages/by-comment?comment=доставка
 - `from` больше `to`;
 - пустой комментарий или комментарий длиннее 255 символов.
 
+Без заголовка `Authorization` или с неверным ключом возвращается `401 Unauthorized`:
+
+```json
+{
+  "error": "Unauthorized"
+}
+```
+
+При недостатке прав возвращается `403 Forbidden`:
+
+```json
+{
+  "error": "Forbidden"
+}
+```
+
 Rate limiting к эндпоинтам чтения пока не применяется.
+
+---
+
+## 🔐 Админская авторизация (API-key)
+
+### Какие маршруты защищены
+
+| Маршрут | Доступ |
+|---|---|
+| `POST /api/contact` | публичный |
+| `GET /api/doc.json` | публичный |
+| `GET /api/messages/*` | `ROLE_ADMIN` |
+
+Ключ передаётся только в заголовке:
+
+```http
+Authorization: Bearer ak_...
+```
+
+Передача ключа в query-параметре (`?access_token=...`) не поддерживается.
+
+### Как устроено
+
+* один админ и один активный ключ;
+* в конфиге хранится только SHA-256 хеш ключа;
+* сравнение выполняется через `hash_equals`;
+* после проверки создаётся security-пользователь `admin` с ролью `ROLE_ADMIN`;
+* API остаётся stateless: без сессий и cookie.
+
+### Генерация ключа
+
+```bash
+php bin/console app:api-key:generate
+```
+
+В Docker:
+
+```bash
+docker compose exec php bin/console app:api-key:generate
+```
+
+Команда выводит сырой ключ и готовую строку:
+
+```text
+API-ключ (показывается один раз):
+ak_...
+
+Добавь в .env.local:
+ADMIN_API_KEY_HASH=...
+```
+
+Сырой ключ передайте админу через менеджер паролей или другой защищённый канал. В `.env.local` или секрет-менеджер положите только хеш. После изменения env перезапустите приложение.
+
+### Использование
+
+```bash
+export ADMIN_API_KEY='ak_...'
+
+curl -H "Authorization: Bearer $ADMIN_API_KEY" \
+  http://localhost:8080/api/messages/latest
+```
+
+В Postman или Insomnia выберите тип авторизации `Bearer Token`.
+
+### Ответы
+
+Без ключа:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer
+
+{"error":"Unauthorized"}
+```
+
+С неверным ключом возвращается такой же `401`, чтобы нельзя было определить, существует ли ключ.
+
+Если ключ валиден, но роли не хватает, возвращается `403`:
+
+```json
+{
+  "error": "Forbidden"
+}
+```
+
+Сейчас у единственного ключа всегда `ROLE_ADMIN`, поэтому `403` — задел на будущие роли.
+
+### Ротация
+
+Так как админ один, ротация выполняется вручную:
+
+1. Сгенерируйте новый ключ.
+2. Замените `ADMIN_API_KEY_HASH` в `.env.local` или секрет-менеджере.
+3. Перезапустите приложение.
+4. Передайте новый ключ админу.
+5. Старый ключ сразу перестаёт работать.
+
+Короткое окно переключения допустимо. При утечке ключ нужно заменить немедленно.
+
+### Ограничения
+
+* нет автоматического срока действия;
+* нет отзыва отдельного ключа без изменения env и перезапуска;
+* нет истории использования;
+* один админ и один ключ.
+
+Следующий шаг — вынести ключи в БД с `expires_at`, `revoked_at` и `last_used_at` (Путь A).
+
+### Требования безопасности
+
+* только HTTPS;
+* не передавать ключ в query-параметре;
+* не логировать заголовок `Authorization`;
+* не коммитить `.env.local`;
+* не встраивать статический ключ в браузерную SPA;
+* ротировать ключ раз в 90 дней и немедленно при утечке.
+
+### Тесты
+
+```bash
+php bin/phpunit
+```
+
+Функциональные тесты проверяют `401` без ключа, `401` с неверным ключом, `200` с валидным ключом, публичный `POST /api/contact`, CORS preflight и доступность `/api/doc.json`.
 
 ---
 
@@ -681,6 +886,7 @@ Rate limiting к эндпоинтам чтения пока не применя�
 | `APP_SECRET` | Секретный ключ приложения             | — (обязательно) |
 | `HUGGINGFACE_API_KEY` | API-ключ HUGGINGFACE AI для модерации | — (обязательно) |
 | `MY_EMAIL` | Email для получения уведомлений       | — (обязательно) |
+| `ADMIN_API_KEY_HASH` | SHA-256 хеш админского API-ключа      | — (нужен для защищённых ручек) |
 
 ### База данных
 
@@ -773,6 +979,10 @@ Email-уведомления не отправляются непосредст�
 ### Rate limiting
 
 Для API используется Symfony Rate Limiter с ограничением запросов по IP.
+
+### API-key-авторизация
+
+Админские эндпоинты закрыты через `access_token` firewall. В конфиге хранится SHA-256 хеш ключа, а не сам ключ. Правило `^/api → ROLE_ADMIN` работает по принципу deny-by-default: новые API-маршруты закрыты, пока явно не добавлены в `PUBLIC_ACCESS`. Публичными остаются только `POST /api/contact` и `GET /api/doc.json`.
 
 ### Внешний API
 

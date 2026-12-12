@@ -21,6 +21,7 @@ class MessageController extends AbstractController
         path: '/api/messages/by-email',
         summary: 'Поиск сообщений по email получателя',
         tags: ['Messages'],
+        security: [['bearerAuth' => []]],
         parameters: [
             new OA\Parameter(
                 name: 'email',
@@ -47,6 +48,14 @@ class MessageController extends AbstractController
                 response: 422,
                 description: 'Некорректный email'
             ),
+            new OA\Response(
+                response: 401,
+                description: 'Неавторизованный запрос'
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Доступ запрещён'
+            ),
         ]
     )]
     public function findByEmail(Request $request): JsonResponse
@@ -62,6 +71,7 @@ class MessageController extends AbstractController
         path: '/api/messages/by-ip',
         summary: 'Поиск сообщений по IP отправителя',
         tags: ['Messages'],
+        security: [['bearerAuth' => []]],
         parameters: [
             new OA\Parameter(
                 name: 'ip',
@@ -87,6 +97,14 @@ class MessageController extends AbstractController
                 response: 422,
                 description: 'Некорректный IP-адрес'
             ),
+            new OA\Response(
+                response: 401,
+                description: 'Неавторизованный запрос'
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Доступ запрещён'
+            ),
         ]
     )]
     public function findByIp(Request $request): JsonResponse
@@ -102,6 +120,7 @@ class MessageController extends AbstractController
         path: '/api/messages/latest',
         summary: 'Последние сообщения',
         tags: ['Messages'],
+        security: [['bearerAuth' => []]],
         parameters: [
             new OA\Parameter(
                 name: 'limit',
@@ -130,6 +149,14 @@ class MessageController extends AbstractController
                 response: 422,
                 description: 'Некорректное значение limit'
             ),
+            new OA\Response(
+                response: 401,
+                description: 'Неавторизованный запрос'
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Доступ запрещён'
+            ),
         ]
     )]
     public function findLatest(Request $request): JsonResponse
@@ -146,6 +173,7 @@ class MessageController extends AbstractController
         path: '/api/messages/count',
         summary: 'Количество сообщений за период',
         tags: ['Messages'],
+        security: [['bearerAuth' => []]],
         parameters: [
             new OA\Parameter(
                 name: 'from',
@@ -189,6 +217,14 @@ class MessageController extends AbstractController
                 response: 422,
                 description: 'Некорректный период'
             ),
+            new OA\Response(
+                response: 401,
+                description: 'Неавторизованный запрос'
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Доступ запрещён'
+            ),
         ]
     )]
     public function countByCreatedAtBetween(Request $request): JsonResponse
@@ -209,6 +245,7 @@ class MessageController extends AbstractController
         path: '/api/messages/by-comment',
         summary: 'Поиск сообщений по комментарию',
         tags: ['Messages'],
+        security: [['bearerAuth' => []]],
         parameters: [
             new OA\Parameter(
                 name: 'comment',
@@ -233,6 +270,14 @@ class MessageController extends AbstractController
             new OA\Response(
                 response: 422,
                 description: 'Некорректный комментарий'
+            ),
+            new OA\Response(
+                response: 401,
+                description: 'Неавторизованный запрос'
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Доступ запрещён'
             ),
         ]
     )]
