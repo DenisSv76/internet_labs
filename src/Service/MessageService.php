@@ -7,6 +7,7 @@ use App\Exception\MessageRejectedException;
 use App\Message\Notification;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 class MessageService
@@ -55,5 +56,20 @@ class MessageService
         $this->bus->dispatch($notification);
 
         return $message->getId();
+    }
+
+    /**
+     * @throws NotFoundHttpException
+     */
+    public function deleteMessage(int $id): void
+    {
+        $message = $this->entityManager->find(Message::class, $id);
+
+        if (null === $message) {
+            throw new NotFoundHttpException('Сообщение не найдено.');
+        }
+
+        $this->entityManager->remove($message);
+        $this->entityManager->flush();
     }
 }

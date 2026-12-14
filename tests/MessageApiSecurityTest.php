@@ -3,8 +3,10 @@
 namespace App\Tests;
 
 use App\Service\MessageQueryService;
+use App\Service\MessageService;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class MessageApiSecurityTest extends WebTestCase
 {
@@ -63,6 +65,57 @@ class MessageApiSecurityTest extends WebTestCase
 
         self::assertSame(Response::HTTP_OK, $response->getStatusCode());
         self::assertSame([], json_decode((string) $response->getContent(), true));
+    }
+
+    public function testDeleteEndpointReturns401WithoutKey(): void
+    {
+        $client = static::createClient();
+        $client->request('DELETE', '/api/messages/1');
+
+        self::assertSame(Response::HTTP_UNAUTHORIZED, $client->getResponse()->getStatusCode());
+    }
+
+    public function testDeleteEndpointReturns204WithValidKey(): void
+    {
+        $client = static::createClient();
+
+        $messageService = $this->createMock(MessageService::class);
+        $messageService
+            ->expects($this->once())
+            ->method('deleteMessage')
+            ->with(42);
+
+        static::getContainer()->set(MessageService::class, $messageService);
+
+        $client->request('DELETE', '/api/messages/42', [], [], [
+            'HTTP_AUTHORIZATION' => 'Bearer '.self::TEST_KEY,
+        ]);
+
+        self::assertSame(Response::HTTP_NO_CONTENT, $client->getResponse()->getStatusCode());
+    }
+
+    public function testDeleteEndpointReturns404WhenMessageDoesNotExist(): void
+    {
+        $client = static::createClient();
+
+        $messageService = $this->createStub(MessageService::class);
+        $messageService
+            ->method('deleteMessage')
+            ->willThrowException(new NotFoundHttpException('Сообщение не найдено.'));
+
+        static::getContainer()->set(MessageService::class, $messageService);
+
+        $client->request('DELETE', '/api/messages/999', [], [], [
+            'HTTP_AUTHORIZATION' => 'Bearer '.self::TEST_KEY,
+        ]);
+
+        $response = $client->getResponse();
+
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        self::assertJsonStringEqualsJsonString(
+            '{"error":"Сообщение не найдено."}',
+            (string) $response->getContent(),
+        );
     }
 
     public function testQueryParameterTokenIsNotAccepted(): void

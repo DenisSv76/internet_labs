@@ -4,10 +4,12 @@ namespace App\Tests;
 
 use App\Controller\MessageController;
 use App\Service\MessageQueryService;
+use App\Service\MessageService;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 class MessageControllerTest extends TestCase
@@ -305,9 +307,45 @@ class MessageControllerTest extends TestCase
         $this->createController($messageQueryService)->findByComment($request);
     }
 
-    private function createController(MessageQueryService $messageQueryService): MessageController
+    public function testDeleteReturnsNoContentAndCallsService(): void
     {
-        $controller = new MessageController($messageQueryService);
+        $messageQueryService = $this->createStub(MessageQueryService::class);
+        $messageService = $this->createMock(MessageService::class);
+        $messageService
+            ->expects($this->once())
+            ->method('deleteMessage')
+            ->with(42);
+
+        $response = $this->createController($messageQueryService, $messageService)->delete(42);
+
+        $this->assertSame(Response::HTTP_NO_CONTENT, $response->getStatusCode());
+        $this->assertSame('', (string) $response->getContent());
+    }
+
+    public function testDeleteDoesNotCatchServiceException(): void
+    {
+        $messageQueryService = $this->createStub(MessageQueryService::class);
+        $messageService = $this->createMock(MessageService::class);
+        $messageService
+            ->expects($this->once())
+            ->method('deleteMessage')
+            ->with(404)
+            ->willThrowException(new NotFoundHttpException('Сообщение не найдено.'));
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->expectExceptionMessage('Сообщение не найдено.');
+
+        $this->createController($messageQueryService, $messageService)->delete(404);
+    }
+
+    private function createController(
+        MessageQueryService $messageQueryService,
+        ?MessageService $messageService = null,
+    ): MessageController {
+        $controller = new MessageController(
+            $messageQueryService,
+            $messageService ?? $this->createStub(MessageService::class),
+        );
 
         $container = $this->createStub(ContainerInterface::class);
         $container

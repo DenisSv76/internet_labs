@@ -12,6 +12,7 @@ use App\Service\HuggingFaceModerationService;
 use App\Service\MessageService;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -139,5 +140,59 @@ final class MessageServiceTest extends TestCase
         );
 
         $service->sendMessage($messageDto);
+    }
+
+    public function testDeleteMessageRemovesAndFlushes(): void
+    {
+        $message = $this->createStub(Message::class);
+
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager
+            ->expects($this->once())
+            ->method('find')
+            ->with(Message::class, 42)
+            ->willReturn($message);
+        $entityManager
+            ->expects($this->once())
+            ->method('remove')
+            ->with($message);
+        $entityManager
+            ->expects($this->once())
+            ->method('flush');
+
+        $service = new MessageService(
+            entityManager: $entityManager,
+            moderationService: $this->createStub(HuggingFaceModerationService::class),
+            bus: $this->createStub(MessageBusInterface::class),
+        );
+
+        $service->deleteMessage(42);
+    }
+
+    public function testDeleteMessageThrowsNotFoundWhenMessageDoesNotExist(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager
+            ->expects($this->once())
+            ->method('find')
+            ->with(Message::class, 999)
+            ->willReturn(null);
+        $entityManager
+            ->expects($this->never())
+            ->method('remove');
+        $entityManager
+            ->expects($this->never())
+            ->method('flush');
+
+        $service = new MessageService(
+            entityManager: $entityManager,
+            moderationService: $this->createStub(HuggingFaceModerationService::class),
+            bus: $this->createStub(MessageBusInterface::class),
+        );
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->expectExceptionMessage('Сообщение не найдено.');
+
+        $service->deleteMessage(999);
     }
 }

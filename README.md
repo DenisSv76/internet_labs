@@ -38,7 +38,8 @@ Backend-проект на Symfony 7.4 / PHP 8.4, реализующий REST API
 
 - **📨 API формы обратной связи** — endpoint `POST /api/contact` для приёма сообщений от пользователей (имя, телефон, email, комментарий).
 - **🔎 API чтения сообщений** — `MessageController` и `MessageQueryService` предоставляют поиск сообщений по email, IP и комментарию, получение последних сообщений и подсчёт количества за период.
-- **🔐 API-key-авторизация** — эндпоинты чтения защищены Bearer-ключом. Публичными остаются только `POST /api/contact` и `GET /api/doc.json`.
+- **🗑️ Удаление сообщений** — `DELETE /api/messages/{id}` удаляет сообщение по ID. Доступно только администратору.
+- **🔐 API-key-авторизация** — админские эндпоинты защищены Bearer-ключом. Публичными остаются только `POST /api/contact` и `GET /api/doc.json`.
 - **🛡️ Модерация через Huggingface AI** — каждое сообщение проверяется через Huggingface API на наличие нежелательного контента (насилие, оскорбления, спам и т.д.).
 - **📧 Асинхронные уведомления** — после сохранения сообщения асинхронно отправляются два email: владельцу сайта и копия отправителю. Используется Symfony Messenger с транспортом на базе Doctrine (MySQL).
 - **⏱️ Rate Limiting** — защита API от злоупотреблений: не более 1 запроса в минуту с одного IP.
@@ -181,8 +182,8 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 Тесты проверяют:
 
 * `ContactController` — обработку HTTP-запросов и ответы API;
-* `MessageController` — маршруты чтения, query-параметры, JSON-ответы и проброс исключений сервиса;
-* `MessageApiSecurityTest` — реальный firewall: `401` без ключа и с неверным ключом, `200` с валидным ключом, публичный `POST /api/contact`, CORS и OpenAPI;
+* `MessageController` — маршруты чтения и удаления, query-параметры, JSON-ответы и проброс исключений сервиса;
+* `MessageApiSecurityTest` — реальный firewall: `401` без ключа и с неверным ключом, `200` с валидным ключом, `204`/`404` для удаления, публичный `POST /api/contact`, CORS и OpenAPI;
 * `ApiKeyHandler` — проверку ключа, SHA-256 хеша и ошибок аутентификации;
 * `GenerateApiKeyCommand` — генерацию ключа и соответствующего хеша;
 * `MessageQueryService` — валидацию параметров чтения, работу с репозиторием и `QueryBuilder`;
@@ -190,7 +191,7 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 * `ExceptionListener` — обработку HTTP-, доменных и серверных ошибок, debug/prod поведение;
 * `HuggingFaceModerationService` — взаимодействие с сервисом модерации;
 * `MessageDto` — валидацию входных данных;
-* `MessageService` — модерацию, сохранение только разрешённых сообщений и отправку уведомлений;
+* `MessageService` — модерацию, сохранение только разрешённых сообщений, отправку уведомлений и удаление сообщений;
 * `NotificationHandler` — обработку асинхронных уведомлений и перевод сообщения в `Notified`;
 * `RateLimiterService` — ограничение частоты запросов;
 * `RequestLoggerListener` — логирование входящих запросов и исходящих ответов.
@@ -201,10 +202,10 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 
 | Файл | Что мокается | Что проверяется |
 |---|---|---|
-| `tests/MessageControllerTest.php` | `MessageQueryService` | маршруты `GET /api/messages/*`, извлечение query-параметров, приведение `limit` к `int`, формат JSON и проброс исключений сервиса |
+| `tests/MessageControllerTest.php` | `MessageQueryService`, `MessageService` | маршруты `GET /api/messages/*` и `DELETE /api/messages/{id}`, извлечение query-параметров, приведение `limit` к `int`, формат JSON, `204 No Content` и проброс исключений сервиса |
 | `tests/MessageQueryServiceTest.php` | `MessageRepository` | валидация email, IPv4/IPv6, `limit`, периода дат и комментария; вызовы `findBy()` и `QueryBuilder`; приведение `COUNT` к `int` |
 
-`MessageControllerTest` проверяет успешные ответы и проброс `UnprocessableEntityHttpException` из сервиса. Отдельно покрыт случай отсутствующего query-параметра: контроллер передаёт `null`, а сервис с сигнатурой `?string` выбрасывает `422`, а не `TypeError`.
+`MessageControllerTest` проверяет успешные ответы и проброс `UnprocessableEntityHttpException` из сервиса. Отдельно покрыт случай отсутствующего query-параметра: контроллер передаёт `null`, а сервис с сигнатурой `?string` выбрасывает `422`, а не `TypeError`. Для `DELETE` проверяются `204` и проброс `NotFoundHttpException` из `MessageService`.
 
 `MessageQueryServiceTest` проверяет:
 
@@ -226,7 +227,7 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 * повторные `approve()`, `reject()` и `markAsNotified()` бросают `MessageAlreadyProcessedException`;
 * после `Notified` нельзя снова вызвать `approve()` или `reject()`.
 
-`tests/MessageServiceTest.php` дополнительно проверяет, что при отклонённой модерации выбрасывается `MessageRejectedException`, а `persist()`, `flush()` и `dispatch()` не вызываются.
+`tests/MessageServiceTest.php` дополнительно проверяет, что при отклонённой модерации выбрасывается `MessageRejectedException`, а `persist()`, `flush()` и `dispatch()` не вызываются. Для удаления проверяется вызов `remove()` + `flush()` и `404`, если сообщение не найдено.
 
 `tests/NotificationHandlerTest.php` проверяет, что после отправки писем сообщение переходит в `MessageStatus::Notified`.
 
@@ -247,6 +248,9 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 * `401` и JSON `{"error":"Unauthorized"}` без ключа;
 * `401` с неверным ключом;
 * `200` с валидным ключом;
+* `401` для `DELETE /api/messages/{id}` без ключа;
+* `204` при удалении с валидным ключом;
+* `404` при удалении несуществующего сообщения;
 * отказ при передаче ключа в query-параметре;
 * публичный доступ к `POST /api/contact`;
 * публичный доступ к `GET /api/doc.json`;
@@ -311,7 +315,7 @@ symf_internet_lab/
 │   │   └── GenerateApiKeyCommand.php # Генерация API-ключа и SHA-256 хеша
 │   ├── Controller/
 │   │   ├── ContactController.php   # Контроллер формы обратной связи
-│   │   └── MessageController.php   # Чтение сообщений: поиск, последние, count
+│   │   └── MessageController.php   # Чтение и удаление сообщений
 │   ├── DTO/
 │   │   ├── MessageDto.php          # DTO с валидацией полей сообщения
 │   │   └──  ModerateMessageDto.php  # DTO результата модерации Hugging Face
@@ -337,7 +341,7 @@ symf_internet_lab/
 │   │   ├── ApiKeyAuthenticationFailureHandler.php
 │   │   └── ApiKeyAccessDeniedHandler.php
 │   └── Service/
-│       ├── MessageService.php               # Бизнес-логика: модерация, сохранение
+│       ├── MessageService.php               # Бизнес-логика: модерация, сохранение, удаление
 │       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
 │       ├── HuggingFaceModerationService.php # Интеграция с HuggingFace API
 │       └── RateLimiterService.php           # Сервис rate limiting
@@ -626,9 +630,9 @@ http://localhost:8080/api/doc.json
 
 ### Чтение сообщений
 
-Эндпоинты `MessageController` возвращают сохранённые сообщения. Все методы отвечают JSON. Списки сортируются по `createdAt DESC`.
+Эндпоинты `MessageController` работают с сохранёнными сообщениями. Все методы, кроме `DELETE`, отвечают JSON. Списки сортируются по `createdAt DESC`.
 
-> 🔐 Эндпоинты чтения защищены API-key и требуют `ROLE_ADMIN`. Публичными остаются `POST /api/contact` и `GET /api/doc.json`. Подробнее — в разделе [Админская авторизация (API-key)](#-админская-авторизация-api-key).
+> 🔐 Админские эндпоинты (`GET` и `DELETE`) защищены API-key и требуют `ROLE_ADMIN`. Публичными остаются `POST /api/contact` и `GET /api/doc.json`. Подробнее — в разделе [Админская авторизация (API-key)](#-админская-авторизация-api-key).
 
 | Метод контроллера | HTTP-запрос | Параметры | Доступ |
 |---|---|---|---|
@@ -637,6 +641,7 @@ http://localhost:8080/api/doc.json
 | `findLatest()` | `GET /api/messages/latest` | `limit` — необязательный, целое число от 1 до 100, по умолчанию 50 | `ROLE_ADMIN` |
 | `countByCreatedAtBetween()` | `GET /api/messages/count` | `from`, `to` — обязательные даты | `ROLE_ADMIN` |
 | `findByComment()` | `GET /api/messages/by-comment` | `comment` — обязательный, до 255 символов | `ROLE_ADMIN` |
+| `delete()` | `DELETE /api/messages/{id}` | `id` — целое число в пути | `ROLE_ADMIN` |
 
 Все примеры ниже требуют заголовок `Authorization: Bearer <key>`.
 
@@ -688,6 +693,25 @@ GET /api/messages/by-comment?comment=доставка
 ```
 
 Поиск частичный: используется `LIKE %comment%`, поэтому находятся сообщения, в комментарии которых встречается указанная строка.
+
+#### Удаление сообщения
+
+```http
+DELETE /api/messages/42
+Authorization: Bearer ak_...
+```
+
+Удаляет сообщение по ID. Успешный ответ — `204 No Content` без тела.
+
+Если сообщения нет:
+
+```http
+HTTP/1.1 404 Not Found
+
+{"error":"Сообщение не найдено."}
+```
+
+Если `id` не является целым числом, маршрут не совпадает и возвращается `404`.
 
 ### Формат ответа для списков
 
@@ -748,7 +772,7 @@ GET /api/messages/by-comment?comment=доставка
 }
 ```
 
-Rate limiting к эндпоинтам чтения пока не применяется.
+Rate limiting применяется только к `POST /api/contact`.
 
 ---
 
@@ -761,6 +785,7 @@ Rate limiting к эндпоинтам чтения пока не применя�
 | `POST /api/contact` | публичный |
 | `GET /api/doc.json` | публичный |
 | `GET /api/messages/*` | `ROLE_ADMIN` |
+| `DELETE /api/messages/{id}` | `ROLE_ADMIN` |
 
 Ключ передаётся только в заголовке:
 
@@ -872,7 +897,7 @@ WWW-Authenticate: Bearer
 php bin/phpunit
 ```
 
-Функциональные тесты проверяют `401` без ключа, `401` с неверным ключом, `200` с валидным ключом, публичный `POST /api/contact`, CORS preflight и доступность `/api/doc.json`.
+Функциональные тесты проверяют `401` без ключа, `401` с неверным ключом, `200` с валидным ключом, `204`/`404` для `DELETE`, публичный `POST /api/contact`, CORS preflight и доступность `/api/doc.json`.
 
 ---
 

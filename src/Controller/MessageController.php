@@ -3,16 +3,19 @@
 namespace App\Controller;
 
 use App\Service\MessageQueryService;
+use App\Service\MessageService;
 use OpenApi\Attributes as OA;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
 class MessageController extends AbstractController
 {
     public function __construct(
         private readonly MessageQueryService $messageQueryService,
+        private readonly MessageService $messageService,
     ) {
     }
 
@@ -286,5 +289,49 @@ class MessageController extends AbstractController
         $comment = $request->query->get('comment');
 
         return $this->json($this->messageQueryService->findByComment($comment));
+    }
+
+    #[Route('/api/messages/{id}', name: 'api_messages_delete', methods: ['DELETE'], requirements: ['id' => '\d+'])]
+    #[OA\Delete(
+        path: '/api/messages/{id}',
+        summary: 'Удаление сообщения',
+        tags: ['Messages'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(
+                name: 'id',
+                description: 'ID сообщения',
+                in: 'path',
+                required: true,
+                schema: new OA\Schema(
+                    type: 'integer',
+                    example: 1
+                )
+            ),
+        ],
+        responses: [
+            new OA\Response(
+                response: 204,
+                description: 'Сообщение удалено'
+            ),
+            new OA\Response(
+                response: 401,
+                description: 'Неавторизованный запрос'
+            ),
+            new OA\Response(
+                response: 403,
+                description: 'Доступ запрещён'
+            ),
+            new OA\Response(
+                response: 404,
+                description: 'Сообщение не найдено'
+            ),
+        ]
+    )]
+    public function delete(int $id): Response
+    {
+        $this->messageService->deleteMessage($id);
+
+        return new Response(null, Response::HTTP_NO_CONTENT);
     }
 }

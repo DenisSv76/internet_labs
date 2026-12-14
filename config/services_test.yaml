@@ -6,3 +6,7 @@ services:
     App\Service\MessageQueryService:
         autowire: true
         public: true
+
+    App\Service\MessageService:
+        autowire: true
+        public: true
