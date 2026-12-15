@@ -10,7 +10,7 @@ use Symfony\AI\Platform\Bridge\HuggingFace\Task;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
-class HuggingFaceModerationService
+class HuggingFaceModerationService implements ModerationServiceInterface
 {
     private PlatformInterface $platform;
 
@@ -30,14 +30,14 @@ class HuggingFaceModerationService
      *
      * @throws Exception
      */
-    public function moderateMessage(string $question): ModerateMessageDto
+    public function moderateMessage(string $text): ModerateMessageDto
     {
         try {
             $model = 'cointegrated/rubert-tiny-toxicity';
 
             $result = $this->platform->invoke(
                 $model,
-                $question,
+                $text,
                 ['task' => Task::TEXT_CLASSIFICATION]
             );
 
@@ -52,7 +52,7 @@ class HuggingFaceModerationService
                     'index' => $i,
                     'label' => $c->getLabel(),
                     'score' => $c->getScore(),
-                    'text'  => $question,
+                    'text'  => $text,
                 ]);
             }
 

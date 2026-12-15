@@ -8,8 +8,8 @@ use App\Entity\Message;
 use App\Enum\MessageStatus;
 use App\Exception\MessageRejectedException;
 use App\Message\Notification;
-use App\Service\HuggingFaceModerationService;
 use App\Service\MessageService;
+use App\Service\ModerationServiceInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -21,7 +21,7 @@ final class MessageServiceTest extends TestCase
     public function testSendMessagePersistsAndDispatches(): void
     {
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $moderationService = $this->createMock(HuggingFaceModerationService::class);
+        $moderationService = $this->createMock(ModerationServiceInterface::class);
         $bus = $this->createMock(MessageBusInterface::class);
 
         $messageDto = new MessageDto(
@@ -95,7 +95,7 @@ final class MessageServiceTest extends TestCase
     public function testSendMessageRejectsMessageWithoutPersisting(): void
     {
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $moderationService = $this->createMock(HuggingFaceModerationService::class);
+        $moderationService = $this->createMock(ModerationServiceInterface::class);
         $bus = $this->createMock(MessageBusInterface::class);
 
         $messageDto = new MessageDto(
@@ -162,7 +162,7 @@ final class MessageServiceTest extends TestCase
 
         $service = new MessageService(
             entityManager: $entityManager,
-            moderationService: $this->createStub(HuggingFaceModerationService::class),
+            moderationService: $this->createStub(ModerationServiceInterface::class),
             bus: $this->createStub(MessageBusInterface::class),
         );
 
@@ -186,7 +186,7 @@ final class MessageServiceTest extends TestCase
 
         $service = new MessageService(
             entityManager: $entityManager,
-            moderationService: $this->createStub(HuggingFaceModerationService::class),
+            moderationService: $this->createStub(ModerationServiceInterface::class),
             bus: $this->createStub(MessageBusInterface::class),
         );
 

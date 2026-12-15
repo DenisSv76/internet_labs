@@ -33,6 +33,7 @@ services:
         bind:
             $anonymousApiLimiter: '@limiter.anonymous_api.public'
             $tokens: '%env(int:RATE_LIMIT_TOKENS)%'
+    App\Service\ModerationServiceInterface: '@App\Service\HuggingFaceModerationService'
     App\Service\HuggingFaceModerationService:
         arguments:
             $huggingFaceApiKey: '%huggingface_api_key%'

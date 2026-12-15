@@ -14,7 +14,7 @@ class MessageService
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
-        private readonly HuggingFaceModerationService $moderationService,
+        private readonly ModerationServiceInterface $moderationService,
         private readonly MessageBusInterface $bus,
     ) {}
 

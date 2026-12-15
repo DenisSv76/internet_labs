@@ -189,9 +189,9 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 * `MessageQueryService` — валидацию параметров чтения, работу с репозиторием и `QueryBuilder`;
 * `Message` — доменную логику: статусы и правила переходов `approve()`, `reject()`, `markAsNotified()`;
 * `ExceptionListener` — обработку HTTP-, доменных и серверных ошибок, debug/prod поведение;
-* `HuggingFaceModerationService` — взаимодействие с сервисом модерации;
+* `HuggingFaceModerationService` — реализацию контракта `ModerationServiceInterface` и взаимодействие с HuggingFace API;
 * `MessageDto` — валидацию входных данных;
-* `MessageService` — модерацию, сохранение только разрешённых сообщений, отправку уведомлений и удаление сообщений;
+* `MessageService` — модерацию через `ModerationServiceInterface`, сохранение только разрешённых сообщений, отправку уведомлений и удаление сообщений;
 * `NotificationHandler` — обработку асинхронных уведомлений и перевод сообщения в `Notified`;
 * `RateLimiterService` — ограничение частоты запросов;
 * `RequestLoggerListener` — логирование входящих запросов и исходящих ответов.
@@ -343,7 +343,8 @@ symf_internet_lab/
 │   └── Service/
 │       ├── MessageService.php               # Бизнес-логика: модерация, сохранение, удаление
 │       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
-│       ├── HuggingFaceModerationService.php # Интеграция с HuggingFace API
+│       ├── ModerationServiceInterface.php   # Контракт модерации
+│       ├── HuggingFaceModerationService.php # Реализация контракта через HuggingFace API
 │       └── RateLimiterService.php           # Сервис rate limiting
 └── tests/
     ├── Command/
@@ -1011,7 +1012,13 @@ Email-уведомления не отправляются непосредст�
 
 ### Внешний API
 
-Модерация вынесена в отдельный `HuggingFaceModerationService`, чтобы HTTP-клиент и бизнес-логика модерации не были связаны с контроллером.
+Модерация описана контрактом `ModerationServiceInterface`. `MessageService` зависит от интерфейса, а `HuggingFaceModerationService` — это адаптер к внешнему API. Связывание выполняется алиасом в `config/services.yaml`:
+
+```yaml
+App\Service\ModerationServiceInterface: '@App\Service\HuggingFaceModerationService'
+```
+
+Это позволяет заменить провайдера модерации или подставить заглушку в тестах, не меняя бизнес-логику и контроллеры.
 
 ### DTO и валидация
 
