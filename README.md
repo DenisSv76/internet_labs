@@ -189,7 +189,7 @@ New ──approve()──► Moderated ──markAsNotified()──► Notified
 * `MessageQueryService` — валидацию параметров чтения, работу с репозиторием и `QueryBuilder`;
 * `Message` — доменную логику: статусы и правила переходов `approve()`, `reject()`, `markAsNotified()`;
 * `ExceptionListener` — обработку HTTP-, доменных и серверных ошибок, debug/prod поведение;
-* `HuggingFaceModerationService` — реализацию контракта `ModerationServiceInterface` и взаимодействие с HuggingFace API;
+* `HuggingFaceModerationService` — реализацию контракта `ModerationServiceInterface` и взаимодействие с HuggingFace API; платформа инжектится как `PlatformInterface`, поэтому в тестах она мокается без Reflection;
 * `MessageDto` — валидацию входных данных;
 * `MessageService` — модерацию через `ModerationServiceInterface`, сохранение только разрешённых сообщений, отправку уведомлений и удаление сообщений;
 * `NotificationHandler` — обработку асинхронных уведомлений и перевод сообщения в `Notified`;
@@ -294,6 +294,7 @@ symf_internet_lab/
 │   ├── routes.yaml             # Роутинг контроллеров
 │   ├── bundles.php             # Регистрация бандлов
 │   └── packages/
+│       ├── ai_hugging_face_platform.yaml # AI Bundle: платформа Hugging Face (API-ключ)
 │       ├── doctrine.yaml       # Конфигурация Doctrine ORM
 │       ├── doctrine_migrations.yaml
 │       ├── framework.yaml      # Symfony Framework
@@ -344,7 +345,7 @@ symf_internet_lab/
 │       ├── MessageService.php               # Бизнес-логика: модерация, сохранение, удаление
 │       ├── MessageQueryService.php          # Чтение сообщений: поиск, последние, count
 │       ├── ModerationServiceInterface.php   # Контракт модерации
-│       ├── HuggingFaceModerationService.php # Реализация контракта через HuggingFace API
+│       ├── HuggingFaceModerationService.php # Адаптер к HuggingFace API (зависит от PlatformInterface)
 │       └── RateLimiterService.php           # Сервис rate limiting
 └── tests/
     ├── Command/
@@ -910,7 +911,7 @@ php bin/phpunit
 |---|---------------------------------------|---|
 | `APP_ENV` | Окружение (`dev` / `prod` / `test`)   | `dev` |
 | `APP_SECRET` | Секретный ключ приложения             | — (обязательно) |
-| `HUGGINGFACE_API_KEY` | API-ключ HUGGINGFACE AI для модерации | — (обязательно) |
+| `HUGGINGFACE_API_KEY` | API-ключ HuggingFace для модерации (AI Bundle) | — (обязательно) |
 | `MY_EMAIL` | Email для получения уведомлений       | — (обязательно) |
 | `ADMIN_API_KEY_HASH` | SHA-256 хеш админского API-ключа      | — (нужен для защищённых ручек) |
 
@@ -1019,6 +1020,34 @@ App\Service\ModerationServiceInterface: '@App\Service\HuggingFaceModerationServi
 ```
 
 Это позволяет заменить провайдера модерации или подставить заглушку в тестах, не меняя бизнес-логику и контроллеры.
+
+Внутри адаптер зависит не от фабрики и HTTP-клиента, а от `Symfony\AI\Platform\PlatformInterface`:
+
+```php
+public function __construct(
+    private readonly PlatformInterface $platform,
+    private readonly LoggerInterface $logger,
+) {
+}
+```
+
+Платформу создаёт `symfony/ai-bundle` по конфигу `config/packages/ai_hugging_face_platform.yaml`, где задаётся API-ключ:
+
+```yaml
+ai:
+    platform:
+        huggingface:
+            api_key: '%env(HUGGINGFACE_API_KEY)%'
+```
+
+`Factory::createPlatform()` в коде приложения не вызывается: bundle регистрирует сервис `ai.platform.huggingface` (фабрика уже прописана в его определении) вместе с model catalog, contract и event dispatcher, делает его lazy и в debug оборачивает traceable-декоратором. При единственной платформе bundle создаёт алиас `PlatformInterface → ai.platform.huggingface`, который используется при автовайринге.
+
+Следствия:
+
+* `HUGGINGFACE_API_KEY` читается в одном месте — в конфиге AI Bundle;
+* `HuggingFaceModerationService` не знает, как собрать платформу, и не дублирует её настройки;
+* в тестах платформа подставляется как обычный mock `PlatformInterface`, без `ReflectionProperty`;
+* если позже добавить вторую платформу, алиас исчезнет и понадобится явное указание сервиса: `#[Autowire(service: 'ai.platform.huggingface')]`.
 
 ### DTO и валидация
 

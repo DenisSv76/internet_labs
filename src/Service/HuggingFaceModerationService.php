@@ -5,24 +5,15 @@ namespace App\Service;
 use App\DTO\ModerateMessageDto;
 use Exception;
 use Psr\Log\LoggerInterface;
-use Symfony\AI\Platform\Bridge\HuggingFace\Factory;
 use Symfony\AI\Platform\Bridge\HuggingFace\Task;
 use Symfony\AI\Platform\PlatformInterface;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 class HuggingFaceModerationService implements ModerationServiceInterface
 {
-    private PlatformInterface $platform;
-
     public function __construct(
-        private readonly string $huggingFaceApiKey,
-        private readonly HttpClientInterface $client,
+        private readonly PlatformInterface $platform,
         private readonly LoggerInterface $logger,
     ) {
-        $this->platform = Factory::createPlatform(
-            apiKey: $this->huggingFaceApiKey,
-            httpClient: $this->client,
-        );
     }
 
     /**

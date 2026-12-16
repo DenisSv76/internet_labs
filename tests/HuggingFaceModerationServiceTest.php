@@ -15,16 +15,13 @@ use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\ObjectResult;
 use Symfony\AI\Platform\Result\RawResultInterface;
 use Symfony\AI\Platform\ResultConverterInterface;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 class HuggingFaceModerationServiceTest extends TestCase
 {
-    private HttpClientInterface $client;
     private LoggerInterface $logger;
 
     protected function setUp(): void
     {
-        $this->client = $this->createStub(HttpClientInterface::class);
         $this->logger = $this->createStub(LoggerInterface::class);
     }
 
@@ -205,15 +202,7 @@ class HuggingFaceModerationServiceTest extends TestCase
                 }
             );
 
-        $service = new HuggingFaceModerationService(
-            'test-api-key',
-            $this->client,
-            $logger,
-        );
-
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('platform');
-        $property->setValue($service, $platform);
+        $service = new HuggingFaceModerationService($platform, $logger);
 
         $result = $service->moderateMessage('Текст');
 
@@ -222,17 +211,7 @@ class HuggingFaceModerationServiceTest extends TestCase
 
     private function createService(PlatformInterface $platform): HuggingFaceModerationService
     {
-        $service = new HuggingFaceModerationService(
-            'test-api-key',
-            $this->client,
-            $this->logger,
-        );
-
-        $reflection = new \ReflectionClass($service);
-        $property = $reflection->getProperty('platform');
-        $property->setValue($service, $platform);
-
-        return $service;
+        return new HuggingFaceModerationService($platform, $this->logger);
     }
 
     /**
