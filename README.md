@@ -273,7 +273,7 @@ php bin/phpunit
 ## 📁 Структура проекта
 
 ```
-symf_internet_lab/
+internet_labs/
 ├── .env                        # Переменные окружения (не для production-секретов)
 ├── .env.dev                    # Dev-специфичные переменные (APP_SECRET)
 ├── compose.yaml                # Базовый Docker Compose
@@ -381,7 +381,7 @@ symf_internet_lab/
 
 ```bash
 git clone https://github.com/DenisSv76/internet_labs.git
-cd symf_internet_lab
+cd internet_labs
 ```
 
 ### 2. Настройка переменных окружения
