@@ -34,12 +34,14 @@ final class MessageDto
     )]
     public ?string $phone = null;
 
+    #[Assert\NotNull(message: 'IP не может быть пустым')]
     #[Assert\Length(
         max: 45,
         maxMessage: 'IP должен содержать максимум {{ limit }} символов'
     )]
     public ?string $ip = null;
 
+    #[Assert\NotNull(message: 'User-Agent не может быть пустым')]
     #[Assert\Length(
         max: 500,
         maxMessage: 'User-Agent должен содержать максимум {{ limit }} символов'

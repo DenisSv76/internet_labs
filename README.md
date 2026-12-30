@@ -79,7 +79,8 @@ POST /api/contact
         ▼
 ┌──────────────────┐
 │ ContactController│  ← принимает JSON-запрос
-│  ├─ Валидация DTO│  ← MapRequestPayload (not blank, email, regex)
+│  ├─ Заполнение DTO│  ← поля из JSON, IP и User-Agent из запроса
+│  ├─ Валидация DTO│  ← Symfony Validator (not blank, email, regex)
 └────────┬─────────┘
          │
          ▼
@@ -1051,7 +1052,7 @@ ai:
 
 ### DTO и валидация
 
-Входные данные API передаются через DTO и проверяются Symfony Validator в `ContactController` с помощью `#[MapRequestPayload]` до выполнения основной бизнес-логики.
+Входные данные API передаются через DTO: `ContactController` вручную заполняет `MessageDto` полями из JSON-тела, IP-адресом и `User-Agent` из запроса, после чего проверяет DTO Symfony Validator до выполнения основной бизнес-логики.
 
 ### Доменная модель сообщения
 

@@ -24,6 +24,10 @@ class MessageService
      */
     public function sendMessage(MessageDto $messageDto): int
     {
+        if (null === $messageDto->ip || null === $messageDto->agent) {
+            throw new \InvalidArgumentException('IP и User-Agent обязательны.');
+        }
+
         $message = Message::submit(
             name: $messageDto->name,
             email: $messageDto->email,

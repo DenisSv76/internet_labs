@@ -9,6 +9,11 @@ use App\Service\RateLimiterService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
+use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validation;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 class ContactControllerTest extends TestCase
 {
@@ -37,41 +42,29 @@ class ContactControllerTest extends TestCase
             ))
             ->willReturn(123);
 
-        $controller = new ContactController(
+        $controller = $this->createController(
             $rateLimiterService,
             $messageService,
         );
 
-        $messageDto = new MessageDto(
-            'Иван',
-            'ivan@example.com',
-            '+79991234567',
-            'Тестовое сообщение',
-        );
-
-        $request = Request::create(
-            '/api/contact',
-            'POST',
-            [],
-            [],
-            [],
+        $request = $this->createJsonRequest(
             [
-                'REMOTE_ADDR' => '192.168.1.100',
-            ]
+                'name' => 'Иван',
+                'email' => 'ivan@example.com',
+                'phone' => '+79991234567',
+                'comment' => 'Тестовое сообщение',
+            ],
+            '192.168.1.100',
+            'Test Browser/1.0',
         );
 
-        $request->headers->set('User-Agent', 'Test Browser/1.0');
-
-        $response = $controller->contact($messageDto, $request);
+        $response = $controller->contact($request);
 
         $this->assertSame(Response::HTTP_OK, $response->getStatusCode());
         $this->assertSame(
             ['message_id' => 123],
             json_decode($response->getContent(), true)
         );
-
-        $this->assertSame('192.168.1.100', $messageDto->ip);
-        $this->assertSame('Test Browser/1.0', $messageDto->agent);
     }
 
     public function testContactPassesClientIpToRateLimiter(): void
@@ -88,32 +81,22 @@ class ContactControllerTest extends TestCase
             ->method('sendMessage')
             ->willReturn(1);
 
-        $controller = new ContactController(
+        $controller = $this->createController(
             $rateLimiterService,
             $messageService,
         );
 
-        $messageDto = new MessageDto(
-            'Иван',
-            'ivan@example.com',
-            '+79991234567',
-            'Тест',
-        );
-
-        $request = Request::create(
-            '/api/contact',
-            'POST',
-            [],
-            [],
-            [],
+        $request = $this->createJsonRequest(
             [
-                'REMOTE_ADDR' => '10.20.30.40',
-            ]
+                'name' => 'Иван',
+                'email' => 'ivan@example.com',
+                'phone' => '+79991234567',
+                'comment' => 'Тест',
+            ],
+            '10.20.30.40',
         );
 
-        $controller->contact($messageDto, $request);
-
-        $this->assertSame('10.20.30.40', $messageDto->ip);
+        $controller->contact($request);
     }
 
     public function testContactStoresUserAgentInDto(): void
@@ -135,34 +118,23 @@ class ContactControllerTest extends TestCase
             ))
             ->willReturn(456);
 
-        $controller = new ContactController(
+        $controller = $this->createController(
             $rateLimiterService,
             $messageService,
         );
 
-        $messageDto = new MessageDto(
-            'Петр',
-            'petr@example.com',
-            '+79990001122',
-            'Сообщение',
-        );
-
-        $request = Request::create(
-            '/api/contact',
-            'POST',
-            [],
-            [],
-            [],
+        $request = $this->createJsonRequest(
             [
-                'REMOTE_ADDR' => '127.0.0.1',
-            ]
+                'name' => 'Петр',
+                'email' => 'petr@example.com',
+                'phone' => '+79990001122',
+                'comment' => 'Сообщение',
+            ],
+            '127.0.0.1',
+            'Mozilla/5.0 Test',
         );
 
-        $request->headers->set('User-Agent', 'Mozilla/5.0 Test');
-
-        $controller->contact($messageDto, $request);
-
-        $this->assertSame('Mozilla/5.0 Test', $messageDto->agent);
+        $controller->contact($request);
     }
 
     public function testContactDoesNotSendMessageWhenRateLimitThrowsException(): void
@@ -182,32 +154,24 @@ class ContactControllerTest extends TestCase
             ->expects($this->never())
             ->method('sendMessage');
 
-        $controller = new ContactController(
+        $controller = $this->createController(
             $rateLimiterService,
             $messageService,
         );
 
-        $messageDto = new MessageDto(
-            'Иван',
-            'ivan@example.com',
-            '+79991234567',
-            'Тест',
-        );
-
-        $request = Request::create(
-            '/api/contact',
-            'POST',
-            [],
-            [],
-            [],
+        $request = $this->createJsonRequest(
             [
-                'REMOTE_ADDR' => '192.168.1.50',
-            ]
+                'name' => 'Иван',
+                'email' => 'ivan@example.com',
+                'phone' => '+79991234567',
+                'comment' => 'Тест',
+            ],
+            '192.168.1.50',
         );
 
         $this->expectException(\RuntimeException::class);
 
-        $controller->contact($messageDto, $request);
+        $controller->contact($request);
     }
 
     public function testContactReturnsMessageIdFromMessageService(): void
@@ -224,16 +188,120 @@ class ContactControllerTest extends TestCase
             ->method('sendMessage')
             ->willReturn(98765);
 
-        $controller = new ContactController(
+        $controller = $this->createController(
             $rateLimiterService,
             $messageService,
         );
 
-        $messageDto = new MessageDto(
-            'Анна',
-            'anna@example.com',
-            '+79995556677',
-            'Проверка ID',
+        $request = $this->createJsonRequest(
+            [
+                'name' => 'Анна',
+                'email' => 'anna@example.com',
+                'phone' => '+79995556677',
+                'comment' => 'Проверка ID',
+            ],
+            '172.16.0.10',
+        );
+
+        $response = $controller->contact($request);
+
+        $this->assertSame(
+            ['message_id' => 98765],
+            json_decode($response->getContent(), true)
+        );
+    }
+
+    public function testContactRejectsTooLongUserAgentAfterFillingDto(): void
+    {
+        $rateLimiterService = $this->createMock(RateLimiterService::class);
+        $rateLimiterService
+            ->expects($this->never())
+            ->method('consumeOrThrow');
+
+        $messageService = $this->createMock(MessageService::class);
+        $messageService
+            ->expects($this->never())
+            ->method('sendMessage');
+
+        $controller = new ContactController(
+            $rateLimiterService,
+            $messageService,
+            Validation::createValidatorBuilder()
+                ->enableAttributeMapping()
+                ->getValidator(),
+        );
+
+        $request = $this->createJsonRequest(
+            [
+                'name' => 'Иван',
+                'email' => 'ivan@example.com',
+                'phone' => '+79991234567',
+                'comment' => 'Тест',
+            ],
+            '192.168.1.100',
+            str_repeat('A', 501),
+        );
+
+        $this->expectException(UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage(
+            'User-Agent должен содержать максимум 500 символов'
+        );
+
+        $controller->contact($request);
+    }
+
+    public function testContactRejectsMissingUserAgentAfterFillingDto(): void
+    {
+        $rateLimiterService = $this->createMock(RateLimiterService::class);
+        $rateLimiterService
+            ->expects($this->never())
+            ->method('consumeOrThrow');
+
+        $messageService = $this->createMock(MessageService::class);
+        $messageService
+            ->expects($this->never())
+            ->method('sendMessage');
+
+        $controller = new ContactController(
+            $rateLimiterService,
+            $messageService,
+            Validation::createValidatorBuilder()
+                ->enableAttributeMapping()
+                ->getValidator(),
+        );
+
+        $request = $this->createJsonRequest(
+            [
+                'name' => 'Иван',
+                'email' => 'ivan@example.com',
+                'phone' => '+79991234567',
+                'comment' => 'Тест',
+            ],
+            '192.168.1.100',
+            null,
+        );
+
+        $this->expectException(UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage('User-Agent не может быть пустым');
+
+        $controller->contact($request);
+    }
+
+    public function testContactRejectsInvalidJson(): void
+    {
+        $rateLimiterService = $this->createMock(RateLimiterService::class);
+        $rateLimiterService
+            ->expects($this->never())
+            ->method('consumeOrThrow');
+
+        $messageService = $this->createMock(MessageService::class);
+        $messageService
+            ->expects($this->never())
+            ->method('sendMessage');
+
+        $controller = $this->createController(
+            $rateLimiterService,
+            $messageService,
         );
 
         $request = Request::create(
@@ -243,15 +311,58 @@ class ContactControllerTest extends TestCase
             [],
             [],
             [
-                'REMOTE_ADDR' => '172.16.0.10',
-            ]
+                'REMOTE_ADDR' => '192.168.1.100',
+                'CONTENT_TYPE' => 'application/json',
+            ],
+            '{invalid json',
         );
 
-        $response = $controller->contact($messageDto, $request);
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Некорректный JSON в теле запроса.');
 
-        $this->assertSame(
-            ['message_id' => 98765],
-            json_decode($response->getContent(), true)
+        $controller->contact($request);
+    }
+
+    private function createController(
+        RateLimiterService $rateLimiterService,
+        MessageService $messageService,
+    ): ContactController {
+        $validator = $this->createStub(ValidatorInterface::class);
+        $validator
+            ->method('validate')
+            ->willReturn(new ConstraintViolationList());
+
+        return new ContactController(
+            $rateLimiterService,
+            $messageService,
+            $validator,
         );
+    }
+
+    private function createJsonRequest(
+        array $payload,
+        string $ip,
+        ?string $userAgent = 'PHPUnit',
+    ): Request {
+        $request = Request::create(
+            '/api/contact',
+            'POST',
+            [],
+            [],
+            [],
+            [
+                'REMOTE_ADDR' => $ip,
+                'CONTENT_TYPE' => 'application/json',
+            ],
+            json_encode($payload, JSON_THROW_ON_ERROR),
+        );
+
+        if (null === $userAgent) {
+            $request->headers->remove('User-Agent');
+        } else {
+            $request->headers->set('User-Agent', $userAgent);
+        }
+
+        return $request;
     }
 }

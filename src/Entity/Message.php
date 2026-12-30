@@ -28,10 +28,10 @@ class Message
     private ?string $phone = null;
 
     #[ORM\Column(length: 45)]
-    private ?string $ip = null;
+    private string $ip;
 
     #[ORM\Column(length: 500)]
-    private ?string $userAgent = null;
+    private string $userAgent;
 
     #[ORM\Column(length: 255)]
     private ?string $comment = null;
@@ -86,24 +86,24 @@ class Message
         return $this;
     }
 
-    public function getIp(): ?string
+    public function getIp(): string
     {
         return $this->ip;
     }
 
-    public function setIp(?string $ip): static
+    public function setIp(string $ip): static
     {
         $this->ip = $ip;
 
         return $this;
     }
 
-    public function getUserAgent(): ?string
+    public function getUserAgent(): string
     {
         return $this->userAgent;
     }
 
-    public function setUserAgent(?string $userAgent): static
+    public function setUserAgent(string $userAgent): static
     {
         $this->userAgent = $userAgent;
 
@@ -191,8 +191,8 @@ class Message
         string $email,
         string $phone,
         string $comment,
-        ?string $ip,
-        ?string $userAgent,
+        string $ip,
+        string $userAgent,
     ): self {
         $message = new self();
         $message->name = $name;

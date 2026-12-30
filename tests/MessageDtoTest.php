@@ -237,6 +237,44 @@ class MessageDtoTest extends KernelTestCase
         );
     }
 
+    public function testIpCannotBeNull(): void
+    {
+        $dto = new MessageDto(
+            'Иван',
+            'ivan@example.com',
+            '+79991234567',
+            'Комментарий',
+            null,
+            'Mozilla/5.0',
+        );
+
+        $violations = $this->validator->validate($dto);
+
+        $this->assertViolationMessage(
+            $violations,
+            'IP не может быть пустым'
+        );
+    }
+
+    public function testUserAgentCannotBeNull(): void
+    {
+        $dto = new MessageDto(
+            'Иван',
+            'ivan@example.com',
+            '+79991234567',
+            'Комментарий',
+            '192.168.1.100',
+            null,
+        );
+
+        $violations = $this->validator->validate($dto);
+
+        $this->assertViolationMessage(
+            $violations,
+            'User-Agent не может быть пустым'
+        );
+    }
+
     public function testCommentCannotBeBlank(): void
     {
         $dto = new MessageDto(
